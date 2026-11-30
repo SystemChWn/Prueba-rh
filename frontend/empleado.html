@@ -1624,11 +1624,9 @@
                             </form>
 
                             <form id="form-carta-suspension" onsubmit="guardarIncidencia(event, 'carta-suspension')" style="display:none;">
-                                <div class="form-group"><label for="carta-suspension-motivo">Motivo:</label><textarea id="carta-suspension-motivo" class="editable-control" rows="3" style="margin-top: 8px;" required></textarea></div>
-                                <div class="form-row" style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 15px;">
-                                    <div class="form-group" style="max-width: 90px;"><label for="carta-suspension-dias">N° de días:</label><input id="carta-suspension-dias" class="editable-control" type="number" min="1" max="999" readonly required></div>
-                                    <div class="form-group" style="flex: 1;"><label for="carta-suspension-desde">De fecha:</label><input id="carta-suspension-desde" class="editable-control" type="date" required></div>
-                                    <div class="form-group" style="flex: 1;"><label for="carta-suspension-hasta">A fecha:</label><input id="carta-suspension-hasta" class="editable-control" type="date" required></div>
+                                <div class="form-group" style="margin-top: 15px; margin-bottom: 15px;">
+                                    <label for="carta-suspension-fecha">Día en que se aplicó:</label>
+                                    <input id="carta-suspension-fecha" class="editable-control" type="date" required>
                                 </div>
                                 <button class="action-btn" type="submit" style="display: block; margin-left: auto; width: fit-content; text-decoration: none; color: #28df50; font-weight: bold; font-size: 0.9rem; border: 1px solid #28df50; padding: 8px 16px; border-radius: 5px; background: transparent; cursor: pointer; transition: 0.3s;" onmouseover="this.style.background='#28df50'; this.style.color='white';" onmouseout="this.style.background='transparent'; this.style.color='#28df50';">Guardar Carta Compromiso</button>
                             </form>
@@ -1664,20 +1662,22 @@
                             </form>
 
                             <form id="form-vacaciones" onsubmit="guardarIncidencia(event, 'vacaciones')" style="display:none;">
-                                <div class="form-row" style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 15px;">
+                                <div class="form-row" style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 8px;">
                                     <div class="form-group" style="max-width: 90px;"><label for="vacaciones-dias">N° de días:</label><input id="vacaciones-dias" class="editable-control" type="number" min="1" max="999" readonly required></div>
                                     <div class="form-group" style="flex: 1;"><label for="vacaciones-desde">De fecha:</label><input id="vacaciones-desde" class="editable-control" type="date" required></div>
                                     <div class="form-group" style="flex: 1;"><label for="vacaciones-hasta">A fecha:</label><input id="vacaciones-hasta" class="editable-control" type="date" required></div>
                                 </div>
+                                <div id="vacaciones-regreso-aviso" class="muted" style="font-size:0.85rem; margin-bottom:14px; color:#93c5fd;"></div>
                                 <button class="action-btn" type="submit" style="display: block; margin-left: auto; width: fit-content; text-decoration: none; color: #28df50; font-weight: bold; font-size: 0.9rem; border: 1px solid #28df50; padding: 8px 16px; border-radius: 5px; background: transparent; cursor: pointer; transition: 0.3s;" onmouseover="this.style.background='#28df50'; this.style.color='white';" onmouseout="this.style.background='transparent'; this.style.color='#28df50';">Guardar</button>
                             </form>
 
                             <form id="form-incapacidad" onsubmit="guardarIncidencia(event, 'incapacidad')" style="display:none;">
-                                <div class="form-row" style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 15px;">
+                                <div class="form-row" style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 8px;">
                                     <div class="form-group" style="max-width: 90px;"><label for="incapacidad-dias">N° de días:</label><input id="incapacidad-dias" class="editable-control" type="number" min="1" max="999" readonly required></div>
                                     <div class="form-group" style="flex: 1;"><label for="incapacidad-desde">De fecha:</label><input id="incapacidad-desde" class="editable-control" type="date" required></div>
                                     <div class="form-group" style="flex: 1;"><label for="incapacidad-hasta">A fecha:</label><input id="incapacidad-hasta" class="editable-control" type="date" required></div>
                                 </div>
+                                <div id="incapacidad-regreso-aviso" class="muted" style="font-size:0.85rem; margin-bottom:14px; color:#93c5fd;"></div>
                                 <button class="action-btn" type="submit" style="display: block; margin-left: auto; width: fit-content; text-decoration: none; color: #28df50; font-weight: bold; font-size: 0.9rem; border: 1px solid #28df50; padding: 8px 16px; border-radius: 5px; background: transparent; cursor: pointer; transition: 0.3s;" onmouseover="this.style.background='#28df50'; this.style.color='white';" onmouseout="this.style.background='transparent'; this.style.color='#28df50';">Guardar</button>
                             </form>
 
@@ -2718,7 +2718,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             };
             const startDate = record.fecha_inicio;
             let endDate = record.fecha_reingreso;
-            if (['suspension', 'carta-suspension'].includes(record.type) && endDate) {
+            if (['suspension', 'vacaciones', 'incapacidad'].includes(record.type) && endDate) {
                 const returnDate = new Date(`${endDate}T00:00:00`);
                 returnDate.setDate(returnDate.getDate() - 1);
                 endDate = [
@@ -2727,14 +2727,15 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                     String(returnDate.getDate()).padStart(2, '0'),
                 ].join('-');
             }
-            const incidentDates = startDate && endDate
+            const sinColorCalendario = ['carta-suspension', 'indisciplina'].includes(record.type);
+            const incidentDates = !sinColorCalendario && startDate && endDate
                 ? getDateRange(startDate, endDate)
-                : (record.type === 'indisciplina' && record.createdAt
-                    ? [record.createdAt.slice(0, 10)]
-                    : []);
+                : [];
             const detail = record.type === 'entrada-salida'
                 ? record.motivo
-                : `${record.motivo}${startDate && endDate ? ` (${formatIncidentDate(startDate)} a ${formatIncidentDate(endDate)})` : ''}`;
+                : (record.type === 'carta-suspension'
+                    ? (startDate ? `Aplicada el ${formatIncidentDate(startDate)}` : record.motivo)
+                    : `${record.motivo}${startDate && endDate ? ` (${formatIncidentDate(startDate)} a ${formatIncidentDate(endDate)})` : ''}`);
 
             return {
                 id: record.id,
@@ -2927,9 +2928,9 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             }
         }
 
-        function actualizarAvisoRegresoSuspension() {
-            const hasta = document.getElementById('suspension-hasta')?.value || '';
-            const aviso = document.getElementById('suspension-regreso-aviso');
+        function actualizarAvisoRegreso(prefix) {
+            const hasta = document.getElementById(`${prefix}-hasta`)?.value || '';
+            const aviso = document.getElementById(`${prefix}-regreso-aviso`);
             if (!aviso) return;
             if (!hasta) {
                 aviso.textContent = '';
@@ -2946,16 +2947,16 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
         }
 
         function bindIncidentControls() {
-            ['suspension', 'carta-suspension', 'vacaciones', 'incapacidad'].forEach((prefix) => {
+            ['suspension', 'vacaciones', 'incapacidad'].forEach((prefix) => {
                 const start = document.getElementById(`${prefix}-desde`);
                 const end = document.getElementById(`${prefix}-hasta`);
                 if (start) start.addEventListener('change', () => {
                     updateIncidentDays(prefix);
-                    if (prefix === 'suspension') actualizarAvisoRegresoSuspension();
+                    actualizarAvisoRegreso(prefix);
                 });
                 if (end) end.addEventListener('change', () => {
                     updateIncidentDays(prefix);
-                    if (prefix === 'suspension') actualizarAvisoRegresoSuspension();
+                    actualizarAvisoRegreso(prefix);
                 });
             });
 
@@ -3024,8 +3025,10 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             document.querySelectorAll('#modal-incidencia form').forEach((form) => form.reset());
             const qrPanel = document.getElementById('qr-resultado-panel');
             if (qrPanel) qrPanel.style.display = 'none';
-            const regresoAviso = document.getElementById('suspension-regreso-aviso');
-            if (regresoAviso) regresoAviso.textContent = '';
+            ['suspension', 'vacaciones', 'incapacidad'].forEach((prefix) => {
+                const regresoAviso = document.getElementById(`${prefix}-regreso-aviso`);
+                if (regresoAviso) regresoAviso.textContent = '';
+            });
             const paseOtroGroup = document.getElementById('pase-otro-motivo-group');
             const paseOtroInput = document.getElementById('pase-otro-motivo');
             if (paseOtroGroup) paseOtroGroup.style.display = 'none';
@@ -3042,7 +3045,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
 
         async function guardarIncidencia(event, tipo) {
             event.preventDefault();
-            if (['suspension', 'carta-suspension', 'vacaciones', 'incapacidad'].includes(tipo)) updateIncidentDays(tipo);
+            if (['suspension', 'vacaciones', 'incapacidad'].includes(tipo)) updateIncidentDays(tipo);
             const config = {
                 suspension: {
                     title: 'Suspensión',
@@ -3053,10 +3056,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 },
                 'carta-suspension': {
                     title: 'Carta Compromiso',
-                    motivo: document.getElementById('carta-suspension-motivo').value.trim(),
-                    desde: document.getElementById('carta-suspension-desde').value,
-                    hasta: document.getElementById('carta-suspension-hasta').value,
-                    dias: document.getElementById('carta-suspension-dias').value,
+                    desde: document.getElementById('carta-suspension-fecha').value,
                 },
                 vacaciones: {
                     title: 'Vacaciones',
@@ -3087,7 +3087,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             }[tipo];
 
             if (!config) return;
-            if (['suspension', 'carta-suspension', 'vacaciones', 'incapacidad'].includes(tipo)) {
+            if (['suspension', 'vacaciones', 'incapacidad'].includes(tipo)) {
                 if (config.desde > config.hasta) {
                     alert('La fecha inicial no puede ser posterior a la fecha final.');
                     return;
@@ -3110,9 +3110,11 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             try {
                 const detalle = tipo === 'entrada-salida'
                     ? `${config.tipo === 'entrada' ? 'Entrada' : 'Salida'} a las ${formatIncidentTime(config.hora)}. ${motivo}`
-                    : `${motivo}${config.desde ? ` (${formatIncidentDate(config.desde)} a ${formatIncidentDate(config.hasta)})` : ''}`;
+                    : (tipo === 'carta-suspension'
+                        ? `Carta Compromiso (${formatIncidentDate(config.desde)})`
+                        : `${motivo}${config.desde ? ` (${formatIncidentDate(config.desde)} a ${formatIncidentDate(config.hasta)})` : ''}`);
                 let fechaReingreso = config.hasta || '';
-                if (['suspension', 'carta-suspension'].includes(tipo) && fechaReingreso) {
+                if (['suspension', 'vacaciones', 'incapacidad'].includes(tipo) && fechaReingreso) {
                     const fecha = new Date(`${fechaReingreso}T00:00:00`);
                     fecha.setDate(fecha.getDate() + 1);
                     fechaReingreso = [
@@ -3273,7 +3275,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 document.getElementById('detalle-notif-fin').value = incident.fecha_reingreso || '';
                 const finLabel = document.getElementById('detalle-notif-fin-label');
                 if (finLabel) {
-                    finLabel.textContent = ['suspension', 'carta-suspension'].includes(incident.type)
+                    finLabel.textContent = ['suspension', 'vacaciones', 'incapacidad'].includes(incident.type)
                         ? 'Fecha de regreso:'
                         : 'Fecha fin:';
                 }
@@ -3372,11 +3374,9 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             calendarDays.innerHTML = '';
             const incidentDates = new Map();
             getEmployeeIncidentList().forEach((incident) => {
-                const dates = incident.incidentDates || incident.suspendedDates || [];
-                const datesToPaint = dates.length
-                    ? dates
-                    : (incident.type === 'indisciplina' && incident.createdAt ? [incident.createdAt.slice(0, 10)] : []);
-                datesToPaint.forEach((date) => incidentDates.set(date, incident.type === 'carta-suspension' ? 'carta-compromiso' : incident.type));
+                if (['carta-suspension', 'indisciplina'].includes(incident.type)) return;
+                const datesToPaint = incident.incidentDates || incident.suspendedDates || [];
+                datesToPaint.forEach((date) => incidentDates.set(date, incident.type));
             });
 
             for (let index = 0; index < firstDay; index += 1) {

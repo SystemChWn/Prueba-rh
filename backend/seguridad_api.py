@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import textwrap
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -157,6 +158,12 @@ def _logo_inferior() -> Image.Image | None:
     return None
 
 
+def _sin_acentos(texto: str) -> str:
+    """Quita acentos/diacríticos dejando letras normales (ej. ó -> o, á -> a)."""
+    normalizado = unicodedata.normalize('NFD', str(texto or ''))
+    return ''.join(ch for ch in normalizado if unicodedata.category(ch) != 'Mn')
+
+
 def _pegar_logo(canvas: Image.Image, logo: Image.Image | None, x: int, y: int, ancho_max: int, alto_max: int) -> None:
     """Escala el logo manteniendo proporciones y lo pega en (x, y) sobre canvas."""
     if logo is None:
@@ -190,7 +197,7 @@ def generar_imagen_qr_permiso(
     f_folio = _cargar_fuente(18)
     f_legal = _cargar_fuente(18)
 
-    # Foto arriba a la derecha
+    # Foto arriba a la derecha (sin marco cuadrado, mismas dimensiones)
     foto_x, foto_y, foto_w, foto_h = ancho - 205, 36, 155, 190
     foto_img = _decodificar_foto(foto_base64)
     if foto_img is not None:
@@ -201,17 +208,17 @@ def generar_imagen_qr_permiso(
         img.paste(foto_fit, (px, py))
     else:
         draw.text((foto_x + foto_w // 2, foto_y + foto_h // 2), 'SIN FOTO', fill='#64748B', font=f_folio, anchor='mm')
-    draw.rectangle([foto_x, foto_y, foto_x + foto_w, foto_y + foto_h], outline='#64748B', width=2)
 
     # Nombre y N° Emp a la izquierda debajo del logo
-    nombre_lineas = textwrap.wrap(f"Nombre: {str(nombre_completo or '').strip()}", width=34)[:2]
+    nombre_limpio = _sin_acentos(str(nombre_completo or '').strip())
+    nombre_lineas = textwrap.wrap(f"Nombre: {nombre_limpio}", width=34)[:2]
     y_txt = 128
     for lin in nombre_lineas:
         draw.text((44, y_txt), lin, fill='#1E293B', font=f_nombre, anchor='lm')
         y_txt += 30
-    draw.text((44, max(y_txt + 12, 198)), f"N° Emp: {no_empleado}", fill='#1E293B', font=f_datos, anchor='lm')
+    draw.text((44, max(y_txt + 12, 198)), _sin_acentos(f"N° Emp: {no_empleado}"), fill='#1E293B', font=f_datos, anchor='lm')
 
-    # Código QR centrado con borde morado/azul
+    # Código QR centrado con borde negro
     bc = zxingcpp.create_barcode(folio, zxingcpp.BarcodeFormat.QRCode)
     qr_arr = zxingcpp.write_barcode_to_image(bc, scale=10, add_quiet_zones=True)
     qr_pil = Image.fromarray(qr_arr).convert('RGB')
@@ -220,17 +227,17 @@ def generar_imagen_qr_permiso(
     qx = (ancho - qr_tam) // 2
     qy = 258
     img.paste(qr_pil, (qx, qy))
-    draw.rectangle([qx - 6, qy - 6, qx + qr_tam + 6, qy + qr_tam + 6], outline='#9333EA', width=3)
+    draw.rectangle([qx - 6, qy - 6, qx + qr_tam + 6, qy + qr_tam + 6], outline='#000000', width=3)
 
-    draw.text((ancho // 2, qy + qr_tam + 22), f"Folio: {folio}", fill='#334155', font=f_folio, anchor='mm')
+    draw.text((ancho // 2, qy + qr_tam + 22), _sin_acentos(f"Folio: {folio}"), fill='#334155', font=f_folio, anchor='mm')
 
-    # Texto legal abajo
-    texto_legal = (
-        f"Permiso de {tipo_permiso}, válido únicamente el {fecha_texto}, "
+    # Texto legal abajo (sin acentos)
+    texto_legal = _sin_acentos(
+        f"Permiso de {tipo_permiso}, valido unicamente el {fecha_texto}, "
         "autorizado por Recursos Humanos de Cheong Woon. "
-        "Presente su gafete físico junto con este código QR al guardia en caseta "
-        "para validar y registrar su permiso. Este código es intransferible y expira "
-        "al usarse o al finalizar el día."
+        "Presente su gafete fisico junto con este codigo QR al guardia en caseta "
+        "para validar y registrar su permiso. Este codigo es intransferible y expira "
+        "al usarse o al finalizar el dia."
     )
     y_legal = qy + qr_tam + 54
     for lin in textwrap.wrap(texto_legal, width=58):
