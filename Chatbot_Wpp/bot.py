@@ -1,3 +1,5 @@
+import base64
+from datetime import date, datetime
 import os
 import re
 import sys
@@ -138,7 +140,167 @@ def obtener_contactos_reclutamiento():
       return [row[0] for row in cur.fetchall() if row[0]]
 
 
-def enviar_respuesta(destinatario, texto):
+RUTAS_TRANSPORTE = {
+  "1": ("Cantoral", "ruta_cantoral.png"),
+  "2": ("Juárez", "ruta_juarez.png"),
+  "3": ("Monumento", "ruta_monumento.png"),
+  "4": ("Puertos", "ruta_puertos.png"),
+  "5": ("Santa Elena", "ruta_santa_elena.png"),
+  "6": ("Santa Isabel", "ruta_santa_isabel.png"),
+  "7": ("Santa María", "ruta_santa_maria.png"),
+}
+
+MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
+
+REGLAMENTO_VESTIMENTA = (
+  "REGLAMENTO DE VESTIMENTA\n"
+  "👥 Todo el personal operativo debe cumplir con el código de vestimenta.\n\n"
+  "✅ Debes usar\n"
+  "- Playera o blusa con mangas\n"
+  "- Zapato cerrado\n"
+  "- Pantalones sin aberturas ni rotos (mezclilla)\n"
+  "- Cabello recogido por completo\n\n"
+  "❌ No se permite\n"
+  "- Anillos\n"
+  "- Pressings\n"
+  "- Blusas sin mangas o faldas holgadas\n"
+  "- Cadenas en cuello y manos\n"
+  "- Shorts\n"
+  "- Gorras o lentes oscuros\n\n"
+  "Con el fin de cuidar la imagen y seguridad de las personas, usa siempre la vestimenta apropiada para trabajar dentro de la empresa\n\n"
+  "Envía 0 para volver al menú principal."
+)
+
+
+def _cargar_media_base64(nombre_archivo):
+  ruta = os.path.join(MEDIA_DIR, nombre_archivo)
+  if not os.path.exists(ruta):
+    return None
+  with open(ruta, "rb") as f:
+    return base64.b64encode(f.read()).decode("ascii")
+
+
+def _dias_vacaciones_por_antiguedad(anios_cumplidos):
+  if anios_cumplidos <= 0:
+    return 0
+  if anios_cumplidos == 1:
+    return 12
+  if anios_cumplidos == 2:
+    return 14
+  if anios_cumplidos == 3:
+    return 16
+  if anios_cumplidos == 4:
+    return 18
+  if anios_cumplidos == 5:
+    return 20
+  return 20 + 2 * ((anios_cumplidos - 1) // 5)
+
+
+def _aniversario_en_anio(fecha_ingreso, anio):
+  try:
+    return fecha_ingreso.replace(year=anio)
+  except ValueError:
+    return date(anio, 2, 28)
+
+
+def consultar_vacaciones_colaborador(registro_id):
+  hoy = date.today()
+  with conectar_db() as conn:
+    with conn.cursor() as cur:
+      cur.execute(
+        """
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'registro'
+        """
+      )
+      cols = {row[0] for row in cur.fetchall()}
+      fecha_col = next(
+        (c for c in ("fecha_ingreso", "fecha_registro", "created_at", "fecha_alta") if c in cols),
+        None,
+      )
+      fecha_ingreso = None
+      if fecha_col:
+        cur.execute(f"SELECT {fecha_col} FROM registro WHERE id = %s LIMIT 1", (registro_id,))
+        row = cur.fetchone()
+        if row and row[0] is not None:
+          val = row[0]
+          fecha_ingreso = val.date() if isinstance(val, datetime) else val
+
+      cur.execute(
+        """
+        SELECT EXISTS (
+          SELECT 1
+          FROM information_schema.tables
+          WHERE table_schema = 'public'
+            AND table_name = 'incidencias_empleado'
+        )
+        """
+      )
+      tiene_incidencias = bool((cur.fetchone() or [False])[0])
+
+      solicitudes = []
+      if tiene_incidencias:
+        cur.execute(
+          """
+          SELECT fecha_inicio, fecha_reingreso, dias, created_at
+          FROM incidencias_empleado
+          WHERE registro_id = %s
+            AND tipo = 'vacaciones'
+          ORDER BY created_at DESC, id DESC
+          """,
+          (registro_id,),
+        )
+        solicitudes = cur.fetchall()
+
+  lineas = ["Vacaciones 🌴"]
+  anios = 0
+  ultimo_aniversario = None
+  if fecha_ingreso:
+    anios = hoy.year - fecha_ingreso.year - ((hoy.month, hoy.day) < (fecha_ingreso.month, fecha_ingreso.day))
+    anios = max(0, anios)
+    lineas.append(f"Fecha de ingreso: {fecha_ingreso.strftime('%d/%m/%Y')}")
+    if anios >= 1:
+      aniv_anio = hoy.year if (hoy.month, hoy.day) >= (fecha_ingreso.month, fecha_ingreso.day) else hoy.year - 1
+      ultimo_aniversario = _aniversario_en_anio(fecha_ingreso, aniv_anio)
+      dias_ley = _dias_vacaciones_por_antiguedad(anios)
+      dias_usados = sum(
+        int(s[2] or 0)
+        for s in solicitudes
+        if s[0] is None or s[0] >= ultimo_aniversario
+      )
+      disponibles = max(0, dias_ley - dias_usados)
+      lineas.append(f"Antigüedad: {anios} año(s)")
+      lineas.append(f"Días correspondientes: {dias_ley} día(s)")
+      lineas.append(f"Días tomados en el periodo actual: {dias_usados} día(s)")
+      lineas.append(f"Días disponibles de gozo: {disponibles} día(s)")
+    else:
+      dias_laborados = max(0, (hoy - fecha_ingreso).days)
+      proporcionales = round((dias_laborados / 365.0) * 12, 1)
+      lineas.append("Antigüedad: Menos de 1 año")
+      lineas.append(
+        f"Días de gozo disponibles: 0 día(s) cumplidos (proporcionales al día de hoy: {proporcionales} días; al cumplir 1 año corresponden 12 días)"
+      )
+  else:
+    lineas.append("No se encontró fecha de ingreso registrada. Consulta en ventanilla de Recursos Humanos.")
+
+  if solicitudes:
+    f_ini, f_fin, dias_sol, _ = solicitudes[0]
+    ini_txt = f_ini.strftime("%d/%m/%Y") if f_ini else "N/D"
+    fin_txt = f_fin.strftime("%d/%m/%Y") if f_fin else "N/D"
+    lineas.append("")
+    lineas.append("Última solicitud de vacaciones: ✅ Aprobada")
+    lineas.append(f"Días: {dias_sol or 0} | Inicio: {ini_txt} | Regreso: {fin_txt}")
+  else:
+    lineas.append("")
+    lineas.append("Solicitud de vacaciones: No tienes solicitudes registradas o aprobadas en el sistema.")
+
+  lineas.append("\nEnvía 0 para volver al menú principal.")
+  return "\n".join(lineas)
+
+
+def enviar_respuesta(destinatario, texto, archivo=None):
   phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
   access_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
 
@@ -148,7 +310,13 @@ def enviar_respuesta(destinatario, texto):
       f"[WHATSAPP SIMULADO] Mensaje:\n{texto}",
       flush=True,
     )
-    return jsonify({"status": "simulated", "success": True, "message": texto}), 200
+    payload = {"status": "simulated", "success": True, "message": texto}
+    if archivo:
+      payload["archivo_tipo"] = archivo.get("tipo", "image")
+      payload["archivo_base64"] = archivo.get("base64")
+      payload["archivo_mime"] = archivo.get("mime")
+      payload["archivo_nombre"] = archivo.get("nombre")
+    return jsonify(payload), 200
 
   recipient = re.sub(r"\D", "", destinatario)
   api_version = os.getenv("WHATSAPP_API_VERSION", "v23.0")
@@ -295,27 +463,72 @@ def webhook_whatsapp():
     return enviar_respuesta(remitente, mensaje_menu_colaborador(estado))
 
   if estado["paso"] == "menu_colaborador":
-    respuestas = {
-      "1": (
-        f"Información de asignación\n\nEmpleado: {estado['nombre_real']}\n"
-        f"Área: {estado['area'] or 'No registrada'}\n"
-        f"Turno: {estado['turno'] or 'No registrado'}\n\n"
-        "Para consultar la ruta exacta, acude con tu supervisor de turno.\n\n"
-        "Envía 0 para volver."
-      ),
-      "2": (
-        "Vacaciones\nPara consultar tus días disponibles, acude a la"
-        " ventanilla de Recursos Humanos.\n\nEnvía 0 para volver."
-      ),
-      "3": (
-        "Aviso de privacidad\nTus datos personales se manejan de acuerdo"
-        " con las políticas internas de Cheong Woon Mexico.\n\n"
-        "Envía 0 para volver."
-      ),
-    }
-    if mensaje in respuestas:
-      return enviar_respuesta(remitente, respuestas[mensaje])
-    return enviar_respuesta(remitente, "Opción no válida. Envía un número del 1 al 3, o 0.")
+    if mensaje == "1":
+      estado["paso"] = "menu_rutas"
+      return enviar_respuesta(
+        remitente,
+        "Selecciona tu ruta de transporte 🚌:\n"
+        "1. Cantoral\n"
+        "2. Juárez\n"
+        "3. Monumento\n"
+        "4. Puertos\n"
+        "5. Santa Elena\n"
+        "6. Santa Isabel\n"
+        "7. Santa María\n\n"
+        "Envía el número de tu ruta, o 0 para volver al menú principal.",
+      )
+    if mensaje == "2":
+      try:
+        texto_vacaciones = consultar_vacaciones_colaborador(estado["registro_id"])
+      except psycopg2.Error:
+        logger.exception("No se pudieron consultar las vacaciones del colaborador")
+        texto_vacaciones = (
+          "Vacaciones\nNo pudimos consultar tus días disponibles en este momento. "
+          "Intenta más tarde o acude a Recursos Humanos.\n\nEnvía 0 para volver al menú principal."
+        )
+      return enviar_respuesta(remitente, texto_vacaciones)
+    if mensaje == "3":
+      return enviar_respuesta(remitente, REGLAMENTO_VESTIMENTA)
+    if mensaje == "4":
+      pdf_b64 = _cargar_media_base64("aviso_privacidad.pdf")
+      if pdf_b64:
+        return enviar_respuesta(
+          remitente,
+          "Aviso de privacidad de Cheong Woon México.\n\nEnvía 0 para volver al menú principal.",
+          archivo={
+            "tipo": "document",
+            "base64": pdf_b64,
+            "mime": "application/pdf",
+            "nombre": "Aviso_de_Privacidad.pdf",
+          },
+        )
+      return enviar_respuesta(
+        remitente,
+        "Aviso de privacidad\nTus datos personales se manejan de acuerdo con las políticas internas de Cheong Woon México.\n\n"
+        "Envía 0 para volver al menú principal.",
+      )
+    return enviar_respuesta(remitente, "Opción no válida. Envía un número del 1 al 4, o 0.")
+
+  if estado["paso"] == "menu_rutas":
+    if mensaje in RUTAS_TRANSPORTE:
+      nombre_ruta, archivo_ruta = RUTAS_TRANSPORTE[mensaje]
+      img_b64 = _cargar_media_base64(archivo_ruta)
+      if img_b64:
+        return enviar_respuesta(
+          remitente,
+          f"Ruta de transporte: {nombre_ruta} 🚌\n\nEnvía otro número del 1 al 7 para ver otra ruta, o 0 para volver al menú principal.",
+          archivo={
+            "tipo": "image",
+            "base64": img_b64,
+            "mime": "image/png",
+            "nombre": archivo_ruta,
+          },
+        )
+      return enviar_respuesta(
+        remitente,
+        f"No se pudo cargar la imagen de la ruta {nombre_ruta} en este momento.\n\nEnvía 0 para volver al menú principal.",
+      )
+    return enviar_respuesta(remitente, "Opción no válida. Envía un número del 1 al 7 para tu ruta, o 0 para volver al menú principal.")
 
   return bienvenida(remitente)
 
@@ -325,9 +538,10 @@ def mensaje_menu_colaborador(estado):
   return (
     f"Acceso confirmado. Bienvenido, {estado['nombre_real']}.\n\n"
     "Selecciona una opción:\n"
-    "1. Ruta asignada\n"
+    "1. Rutas de Transporte\n"
     "2. Vacaciones\n"
-    "3. Aviso de privacidad\n\n"
+    "3. Reglamento de Vestimenta\n"
+    "4. Aviso de privacidad\n\n"
     "Envía 0 para volver al menú principal."
   )
 

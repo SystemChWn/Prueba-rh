@@ -110,8 +110,28 @@ function start(client) {
         text: message.body
       });
 
-      if (respuestaFlask.data && respuestaFlask.data.message) {
-        await client.sendText(message.from, respuestaFlask.data.message);
+      const data = respuestaFlask.data;
+      if (data && data.archivo_base64) {
+        const mime = data.archivo_mime || (data.archivo_tipo === 'document' ? 'application/pdf' : 'image/png');
+        const dataUri = `data:${mime};base64,${data.archivo_base64}`;
+        if (data.archivo_tipo === 'document') {
+          await client.sendFileFromBase64(
+            message.from,
+            dataUri,
+            data.archivo_nombre || 'documento.pdf',
+            data.message || ''
+          );
+        } else {
+          await client.sendImageFromBase64(
+            message.from,
+            dataUri,
+            data.archivo_nombre || 'imagen.png',
+            data.message || ''
+          );
+        }
+        console.log(`Archivo (${data.archivo_tipo || 'image'}) enviado a ${message.from}`);
+      } else if (data && data.message) {
+        await client.sendText(message.from, data.message);
         console.log(`Respuesta enviada a ${message.from}`);
       }
     } catch (error) {

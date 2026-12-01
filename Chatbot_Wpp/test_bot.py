@@ -54,6 +54,82 @@ class ChatbotResponseTests(unittest.TestCase):
       404,
     )
 
+  def test_collaborator_menu_routes_dress_code_and_privacy_pdf(self):
+    sender = "5512345678"
+    bot.SESSIONS[sender] = {
+      "paso": "menu_colaborador",
+      "registro_id": 10,
+      "nombre_real": "Juan Perez",
+      "no_empleado": "1001",
+    }
+
+    menu_text = bot.mensaje_menu_colaborador(bot.SESSIONS[sender])
+    self.assertIn("1. Rutas de Transporte", menu_text)
+    self.assertIn("2. Vacaciones", menu_text)
+    self.assertIn("3. Reglamento de Vestimenta", menu_text)
+    self.assertIn("4. Aviso de privacidad", menu_text)
+
+    with patch.dict("os.environ", {"WHATSAPP_PHONE_NUMBER_ID": "", "WHATSAPP_ACCESS_TOKEN": ""}):
+      # Opcion 1 -> submenu de rutas
+      r1 = self.client.post("/webhook-whatsapp", json={"sender": sender, "text": "1"})
+      self.assertEqual(r1.status_code, 200)
+      self.assertEqual(bot.SESSIONS[sender]["paso"], "menu_rutas")
+      self.assertIn("1. Cantoral", r1.get_json()["message"])
+      self.assertIn("7. Santa María", r1.get_json()["message"])
+
+      # Seleccionar ruta 1..7 -> imagen base64
+      for opt, (ruta_nombre, _) in bot.RUTAS_TRANSPORTE.items():
+        rr = self.client.post("/webhook-whatsapp", json={"sender": sender, "text": opt})
+        self.assertEqual(rr.status_code, 200)
+        body = rr.get_json()
+        self.assertIn(ruta_nombre, body["message"])
+        self.assertEqual(body["archivo_tipo"], "image")
+        self.assertTrue(len(body["archivo_base64"]) > 1000)
+
+      # Volver a menu colaborador para probar opcion 3 y 4
+      bot.SESSIONS[sender]["paso"] = "menu_colaborador"
+      r3 = self.client.post("/webhook-whatsapp", json={"sender": sender, "text": "3"})
+      self.assertEqual(r3.status_code, 200)
+      self.assertIn("REGLAMENTO DE VESTIMENTA", r3.get_json()["message"])
+      self.assertIn("Playera o blusa con mangas", r3.get_json()["message"])
+
+      r4 = self.client.post("/webhook-whatsapp", json={"sender": sender, "text": "4"})
+      self.assertEqual(r4.status_code, 200)
+      b4 = r4.get_json()
+      self.assertEqual(b4["archivo_tipo"], "document")
+      self.assertEqual(b4["archivo_mime"], "application/pdf")
+      self.assertTrue(len(b4["archivo_base64"]) > 1000)
+
+  def test_collaborator_vacations_option_calculates_days_and_request_status(self):
+    sender = "5512345678"
+    bot.SESSIONS[sender] = {
+      "paso": "menu_colaborador",
+      "registro_id": 10,
+      "nombre_real": "Juan Perez",
+      "no_empleado": "1001",
+    }
+    with (
+      patch.dict("os.environ", {"WHATSAPP_PHONE_NUMBER_ID": "", "WHATSAPP_ACCESS_TOKEN": ""}),
+      patch.object(
+        bot,
+        "consultar_vacaciones_colaborador",
+        return_value="Vacaciones\nDías disponibles de gozo: 12 día(s)\nÚltima solicitud de vacaciones: ✅ Aprobada",
+      ),
+    ):
+      r2 = self.client.post("/webhook-whatsapp", json={"sender": sender, "text": "2"})
+    self.assertEqual(r2.status_code, 200)
+    self.assertIn("12 día(s)", r2.get_json()["message"])
+    self.assertIn("Aprobada", r2.get_json()["message"])
+
+  def test_vacation_days_calculation_by_seniority(self):
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(0), 0)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(1), 12)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(2), 14)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(3), 16)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(5), 20)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(6), 22)
+    self.assertEqual(bot._dias_vacaciones_por_antiguedad(11), 24)
+
 
 if __name__ == "__main__":
   unittest.main()
