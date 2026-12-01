@@ -54,6 +54,38 @@ class SeguridadApiTests(unittest.TestCase):
         self.assertIn('Tipo: Riesgo de Trabajo', msg_inc)
         self.assertIn('IMSS', msg_inc)
 
+    def test_formatos_whatsapp_indisciplina_segunda_y_faltas(self):
+        msg_ind2 = seguridad_api.formatear_mensaje_whatsapp(
+            'indisciplina',
+            'Juan',
+            {'motivo': 'Defectos', 'numero_indisciplina': 2, 'tipo_incidencia': 'Indisciplina'},
+        )
+        self.assertIn('el segundo reporte de indisciplina', msg_ind2)
+        self.assertIn('Has acumulado 2 reportes de indisciplina', msg_ind2)
+        self.assertIn('Defectos', msg_ind2)
+
+        msg_f1 = seguridad_api.formatear_mensaje_whatsapp(
+            'indisciplina', 'Juan', {'motivo': 'FALTA INJUSTIFICADA', 'numero_falta': 1}
+        )
+        self.assertIn('Se detectó una falta de su parte', msg_f1)
+        self.assertIn('acumular 2 faltas sin justificar es motivo de suspensión', msg_f1)
+
+        msg_f2 = seguridad_api.formatear_mensaje_whatsapp(
+            'indisciplina', 'Juan', {'motivo': 'FALTA INJUSTIFICADA', 'numero_falta': 2}
+        )
+        self.assertIn('Se detectó una segunda falta de su parte', msg_f2)
+        self.assertIn('aplicación de la carta compromiso', msg_f2)
+
+        msg_f3_susp = seguridad_api.formatear_mensaje_whatsapp(
+            'indisciplina', 'Juan', {'motivo': 'FALTA INJUSTIFICADA', 'numero_falta': 3, 'accion_falta': 'suspension'}
+        )
+        self.assertIn('se aplicará la suspensión correspondiente', msg_f3_susp)
+
+        msg_f3_baja = seguridad_api.formatear_mensaje_whatsapp(
+            'indisciplina', 'Juan', {'motivo': 'FALTA INJUSTIFICADA', 'numero_falta': 3, 'accion_falta': 'baja'}
+        )
+        self.assertIn('formalizar el término de su relación laboral conforme al reglamento interno', msg_f3_baja)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -14,6 +14,9 @@ class FakeCursor:
         self.inserted = None
         self.insert_sql = ""
         self.delete_sql = ""
+        self.prev_indisciplinas_count = 0
+        self.prev_faltas_count = 0
+        self.enqueued_whatsapp = []
 
     def __enter__(self):
         return self
@@ -24,8 +27,15 @@ class FakeCursor:
     def execute(self, query, params=None):
         if 'FROM information_schema.columns' in query:
             self.result = ('YES',)
+        elif 'SELECT COUNT(*)' in query and 'FALTA INJUSTIFICADA' in query:
+            self.result = (self.prev_faltas_count,)
+        elif 'SELECT COUNT(*)' in query and "tipo = 'indisciplina'" in query:
+            self.result = (self.prev_indisciplinas_count,)
+        elif 'INSERT INTO whatsapp_cola' in query:
+            self.enqueued_whatsapp.append(params)
+            self.result = (99,)
         elif 'SELECT ip.no_empleado' in query:
-            self.result = ('1001',)
+            self.result = ('1001', 'Juan Perez', '5512345678', None)
         elif 'INSERT INTO incidencias_empleado' in query:
             self.insert_sql = query
             self.inserted = params
@@ -204,6 +214,55 @@ class IncidenciasApiTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+    def test_carta_compromiso_acepta_solo_fecha_inicio(self):
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            response = self.client.post(
+                '/api/empleados/1/incidencias',
+                json={
+                    'tipo': 'carta-suspension',
+                    'motivo': 'Carta Compromiso',
+                    'fecha_inicio': '2026-12-01',
+                },
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.cursor.inserted[2], 'carta-suspension')
+
+    def test_segunda_indisciplina_y_tercera_falta_injustificada(self):
+        self.cursor.prev_indisciplinas_count = 1
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            resp2 = self.client.post(
+                '/api/empleados/1/incidencias',
+                json={
+                    'tipo': 'indisciplina',
+                    'detalles': '{"categoria":"DEFECTOS"}',
+                },
+            )
+        self.assertEqual(resp2.status_code, 201)
+        self.assertIn('segundo reporte de indisciplina', self.cursor.enqueued_whatsapp[-1][1])
+
+        self.cursor.prev_faltas_count = 2
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            resp_req = self.client.post(
+                '/api/empleados/1/incidencias',
+                json={
+                    'tipo': 'indisciplina',
+                    'detalles': '{"categoria":"FALTA INJUSTIFICADA"}',
+                },
+            )
+        self.assertEqual(resp_req.status_code, 409)
+        self.assertTrue(resp_req.get_json()['requiere_decision_falta'])
+
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            resp_baja = self.client.post(
+                '/api/empleados/1/incidencias',
+                json={
+                    'tipo': 'indisciplina',
+                    'detalles': '{"categoria":"FALTA INJUSTIFICADA","accion_falta":"baja"}',
+                },
+            )
+        self.assertEqual(resp_baja.status_code, 201)
+        self.assertIn('término de su relación laboral', self.cursor.enqueued_whatsapp[-1][1])
 
 
 if __name__ == '__main__':

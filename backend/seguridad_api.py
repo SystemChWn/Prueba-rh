@@ -305,6 +305,53 @@ def formatear_mensaje_whatsapp(tipo: str, nombre: str, incidencia: dict) -> str:
     f_fin = incidencia.get('fecha_reingreso') or ''
 
     if tipo == 'indisciplina':
+        es_falta = motivo.strip().upper() == 'FALTA INJUSTIFICADA'
+        if es_falta:
+            num_falta = int(incidencia.get('numero_falta') or 1)
+            accion_falta = str(incidencia.get('accion_falta') or '').strip().lower()
+            if num_falta == 1:
+                return (
+                    "Notificación RH Cheong Woon\n"
+                    f"Hola, {nombre}. Se detectó una falta de su parte:\n"
+                    "• Incidencia: Falta Injustificada\n"
+                    f"• Fecha: {fecha_creacion}\n"
+                    "⚠️ Acude a Recursos Humanos con tu justificante. Recuerda que acumular 2 faltas sin justificar es motivo de suspensión."
+                )
+            if num_falta == 2:
+                return (
+                    "Notificación RH Cheong Woon\n"
+                    f"Hola, {nombre}. Se detectó una segunda falta de su parte:\n"
+                    "• Incidencia: Falta Injustificada\n"
+                    f"• Fecha: {fecha_creacion}\n"
+                    "⚠️ Acude a Recursos Humanos con tu justificante. En caso de no justificar, se procederá con la aplicación de la carta compromiso."
+                )
+            if accion_falta == 'baja':
+                return (
+                    "Notificación RH Cheong Woon\n"
+                    f"Hola, {nombre}. Se detectó una tercera falta de su parte:\n"
+                    "• Incidencia: Falta Injustificada\n"
+                    f"• Fecha: {fecha_creacion}\n"
+                    "⚠️ Favor de acudir a Recursos Humanos con tu justificante. En caso de no justificar la falta, le solicitamos pasar a nuestras oficinas para formalizar el término de su relación laboral conforme al reglamento interno."
+                )
+            return (
+                "Notificación RH Cheong Woon\n"
+                f"Hola, {nombre}. Se detectó una tercera falta de su parte:\n"
+                "• Incidencia: Falta Injustificada\n"
+                f"• Fecha: {fecha_creacion}\n"
+                "⚠️ Favor de acudir a Recursos Humanos con tu justificante. En caso de no justificar la falta, se aplicará la suspensión correspondiente."
+            )
+
+        num_ind = int(incidencia.get('numero_indisciplina') or 1)
+        tipo_incidencia = incidencia.get('tipo_incidencia') or 'Indisciplina'
+        if num_ind >= 2:
+            return (
+                "Notificación RH Cheong Woon\n"
+                f"Hola, {nombre}. Se le notifica el segundo reporte de indisciplina:\n"
+                f"• Incidencia: {tipo_incidencia}\n"
+                f"• Motivo: {motivo}\n"
+                f"• Fecha: {fecha_creacion}\n"
+                "⚠️ Has acumulado 2 reportes de indisciplina. Por este motivo, se procederá con la suspensión correspondiente."
+            )
         return (
             "Notificación RH Cheong Woon\n"
             f"Hola, {nombre}. Se le notifica un reporte de indisciplina:\n"

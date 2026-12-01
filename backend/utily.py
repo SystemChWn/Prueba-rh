@@ -1019,8 +1019,10 @@ def incidencias_empleado(registro_id):
         if tipo == 'entrada-salida':
             fecha_inicio = fecha_inicio or datetime.now().date()
             fecha_reingreso = fecha_inicio
-        elif tipo in {'suspension', 'carta-suspension'} and (not fecha_inicio or not fecha_reingreso):
-            return jsonify({'error': 'Las fechas de suspensión o carta compromiso son obligatorias.'}), 400
+        elif tipo == 'suspension' and (not fecha_inicio or not fecha_reingreso):
+            return jsonify({'error': 'Las fechas de suspensión son obligatorias.'}), 400
+        elif tipo == 'carta-suspension' and not fecha_inicio:
+            return jsonify({'error': 'La fecha de carta compromiso es obligatoria.'}), 400
         elif tipo in {'vacaciones', 'incapacidad'} and (not fecha_inicio or not fecha_reingreso):
             return jsonify({'error': 'Las fechas inicial y final son obligatorias.'}), 400
         if fecha_inicio and fecha_reingreso and fecha_reingreso < fecha_inicio:
@@ -1092,6 +1094,51 @@ def incidencias_empleado(registro_id):
                     qr_vence_at = datetime.now(timezone.utc) + timedelta(hours=24)
                     qr_enviado = enviar_qr
 
+                numero_indisciplina = 1
+                numero_falta = 0
+                accion_falta = str(datos.get('accion_falta') or detalles.get('accion_falta') or '').strip().lower()
+                es_falta_injustificada = (
+                    tipo == 'indisciplina'
+                    and (
+                        str(detalles.get('categoria') or '').strip().upper() == 'FALTA INJUSTIFICADA'
+                        or motivo.strip().upper() == 'FALTA INJUSTIFICADA'
+                    )
+                )
+                if tipo == 'indisciplina':
+                    if es_falta_injustificada:
+                        cur.execute(
+                            """
+                            SELECT COUNT(*)
+                            FROM incidencias_empleado
+                            WHERE registro_id = %s
+                              AND tipo = 'indisciplina'
+                              AND UPPER(TRIM(COALESCE(motivo, ''))) = 'FALTA INJUSTIFICADA'
+                            """,
+                            (registro_id,),
+                        )
+                        fila_count = cur.fetchone()
+                        faltas_previas = int((fila_count[0] if fila_count else 0) or 0)
+                        numero_falta = faltas_previas + 1
+                        if numero_falta >= 3 and accion_falta not in {'suspension', 'baja'}:
+                            return jsonify({
+                                'error': 'El empleado acumula 3 o más faltas injustificadas. Selecciona si el aviso es de Suspensión o Baja Confirmada.',
+                                'requiere_decision_falta': True,
+                                'faltas_previas': faltas_previas,
+                            }), 409
+                    else:
+                        cur.execute(
+                            """
+                            SELECT COUNT(*)
+                            FROM incidencias_empleado
+                            WHERE registro_id = %s
+                              AND tipo = 'indisciplina'
+                            """,
+                            (registro_id,),
+                        )
+                        fila_count = cur.fetchone()
+                        indisciplinas_previas = int((fila_count[0] if fila_count else 0) or 0)
+                        numero_indisciplina = indisciplinas_previas + 1
+
                 cur.execute(
                     """
                     INSERT INTO incidencias_empleado (
@@ -1132,7 +1179,13 @@ def incidencias_empleado(registro_id):
                 sin_telefono = not bool(re.sub(r'\D', '', str(tel_movil or '')))
 
                 if tipo in {'indisciplina', 'carta-suspension', 'vacaciones', 'incapacidad'}:
-                    msg_wpp = seguridad_api.formatear_mensaje_whatsapp(tipo, nombre_emp, incidencia)
+                    datos_msg = dict(incidencia)
+                    if tipo == 'indisciplina':
+                        datos_msg['numero_indisciplina'] = numero_indisciplina
+                        datos_msg['numero_falta'] = numero_falta
+                        datos_msg['accion_falta'] = accion_falta
+                        datos_msg['tipo_incidencia'] = 'Indisciplina'
+                    msg_wpp = seguridad_api.formatear_mensaje_whatsapp(tipo, nombre_emp, datos_msg)
                     cola_id = seguridad_api.encolar_whatsapp(cur, tel_movil, msg_wpp, incidencia_id=incidencia['id'])
                     whatsapp_encolado = bool(cola_id)
                 elif tipo in {'suspension', 'entrada-salida'} and enviar_qr:

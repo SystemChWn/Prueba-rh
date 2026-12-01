@@ -1681,6 +1681,18 @@
                                 <button class="action-btn" type="submit" style="display: block; margin-left: auto; width: fit-content; text-decoration: none; color: #28df50; font-weight: bold; font-size: 0.9rem; border: 1px solid #28df50; padding: 8px 16px; border-radius: 5px; background: transparent; cursor: pointer; transition: 0.3s;" onmouseover="this.style.background='#28df50'; this.style.color='white';" onmouseout="this.style.background='transparent'; this.style.color='#28df50';">Guardar</button>
                             </form>
 
+                            <div id="falta-decision-panel" style="display:none; text-align:center; margin-top:10px;">
+                                <h4 style="color:#fbbf24; margin-bottom:10px; font-size:1.05rem;">3ª Falta Injustificada detectada</h4>
+                                <p style="font-size:0.9rem; color:#e2e8f0; margin-bottom:16px;">
+                                    Este colaborador acumula 3 faltas injustificadas. Selecciona qué aviso enviar por WhatsApp:
+                                </p>
+                                <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-bottom:14px;">
+                                    <button id="btn-falta-suspension" class="action-btn" type="button" style="width:fit-content; color:#fbbf24; font-weight:bold; font-size:0.9rem; border:1px solid #fbbf24; padding:10px 16px; border-radius:5px; background:transparent; cursor:pointer;">⚠️ Enviar aviso: Suspensión</button>
+                                    <button id="btn-falta-baja" class="action-btn" type="button" style="width:fit-content; color:#ef4444; font-weight:bold; font-size:0.9rem; border:1px solid #ef4444; padding:10px 16px; border-radius:5px; background:transparent; cursor:pointer;">🚪 Enviar aviso: Baja Confirmada</button>
+                                </div>
+                                <button id="btn-falta-cancelar" class="action-btn" type="button" style="width:fit-content; color:#cbd5e1; font-size:0.85rem; border:1px solid #64748b; padding:6px 14px; border-radius:5px; background:transparent; cursor:pointer;">Cancelar</button>
+                            </div>
+
                             <div id="qr-resultado-panel" style="display:none; text-align:center; margin-top:10px;">
                                 <p id="qr-resultado-estado" style="font-size:0.9rem; color:#93c5fd; margin-bottom:10px;"></p>
                                 <img id="qr-resultado-img" alt="Código QR de permiso" style="max-width:260px; width:100%; border-radius:8px; border:2px solid #9333ea; background:#fff; padding:4px;" />
@@ -3011,6 +3023,8 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             document.getElementById('incidencia-modal-title').textContent = titles[tipo] || 'Incidencia';
             const qrPanel = document.getElementById('qr-resultado-panel');
             if (qrPanel) qrPanel.style.display = 'none';
+            const faltaPanel = document.getElementById('falta-decision-panel');
+            if (faltaPanel) faltaPanel.style.display = 'none';
             document.querySelectorAll('#modal-incidencia form').forEach((form) => {
                 form.style.display = 'none';
             });
@@ -3025,6 +3039,8 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             document.querySelectorAll('#modal-incidencia form').forEach((form) => form.reset());
             const qrPanel = document.getElementById('qr-resultado-panel');
             if (qrPanel) qrPanel.style.display = 'none';
+            const faltaPanel = document.getElementById('falta-decision-panel');
+            if (faltaPanel) faltaPanel.style.display = 'none';
             ['suspension', 'vacaciones', 'incapacidad'].forEach((prefix) => {
                 const regresoAviso = document.getElementById(`${prefix}-regreso-aviso`);
                 if (regresoAviso) regresoAviso.textContent = '';
@@ -3163,14 +3179,45 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 datosIncidencia.set('fecha_reingreso', fechaReingreso);
                 datosIncidencia.set('detalles', JSON.stringify(detalles));
                 if (enviarQr) datosIncidencia.set('enviar_qr', '1');
-                const { respuesta, texto } = await postConFallback(
-                    `/api/empleados/${encodeURIComponent(registroId)}/incidencias`,
-                    datosIncidencia,
-                );
-                resultado = JSON.parse(texto || '{}');
-                if (!respuesta.ok) {
-                    throw new Error(resultado.error || 'No se pudo guardar la incidencia.');
+
+                const enviarIncidenciaConDecision = async (accionFalta) => {
+                    if (accionFalta) {
+                        detalles.accion_falta = accionFalta;
+                        datosIncidencia.set('detalles', JSON.stringify(detalles));
+                        datosIncidencia.set('accion_falta', accionFalta);
+                    }
+                    const { respuesta, texto } = await postConFallback(
+                        `/api/empleados/${encodeURIComponent(registroId)}/incidencias`,
+                        datosIncidencia,
+                    );
+                    const respJson = JSON.parse(texto || '{}');
+                    if (respuesta.status === 409 && respJson.requiere_decision_falta && !accionFalta) {
+                        return { requiereDecision: true, respJson };
+                    }
+                    if (!respuesta.ok) {
+                        throw new Error(respJson.error || 'No se pudo guardar la incidencia.');
+                    }
+                    return { requiereDecision: false, respJson };
+                };
+
+                const esFaltaInjustificada = tipo === 'indisciplina' && categoriaIndisciplina === 'FALTA INJUSTIFICADA';
+                const faltasPrevias = esFaltaInjustificada
+                    ? getEmployeeIncidentList().filter((inc) =>
+                        inc.type === 'indisciplina' && String(inc.motivo || '').trim().toUpperCase() === 'FALTA INJUSTIFICADA'
+                    ).length
+                    : 0;
+
+                if (esFaltaInjustificada && faltasPrevias >= 2) {
+                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target);
+                    return;
                 }
+
+                const envio = await enviarIncidenciaConDecision('');
+                if (envio.requiereDecision) {
+                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target);
+                    return;
+                }
+                resultado = envio.respJson;
             } catch (error) {
                 alert(error.message || 'No se pudo guardar la incidencia.');
                 return;
@@ -3192,6 +3239,48 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 console.error('La incidencia se guardó, pero no se pudo actualizar el historial.', error);
                 alert('La incidencia se guardó, pero no se pudo actualizar el historial. Recarga la página para consultarlo.');
             }
+        }
+
+        function mostrarSelectorFaltaTercera(enviarFn, formEl) {
+            document.querySelectorAll('#modal-incidencia form').forEach((form) => {
+                form.style.display = 'none';
+            });
+            const qrPanel = document.getElementById('qr-resultado-panel');
+            if (qrPanel) qrPanel.style.display = 'none';
+            const panel = document.getElementById('falta-decision-panel');
+            const btnSusp = document.getElementById('btn-falta-suspension');
+            const btnBaja = document.getElementById('btn-falta-baja');
+            const btnCancelar = document.getElementById('btn-falta-cancelar');
+            if (!panel || !btnSusp || !btnBaja) return;
+
+            const resolver = async (accion) => {
+                btnSusp.disabled = true;
+                btnBaja.disabled = true;
+                try {
+                    const envio = await enviarFn(accion);
+                    if (formEl) formEl.reset();
+                    cerrarIncidencia();
+                    if (envio.respJson?.sin_telefono) {
+                        alert('Incidencia guardada. Aviso: el empleado no tiene Teléfono Móvil registrado para enviar el mensaje por WhatsApp.');
+                    }
+                    await cargarIncidenciasEmpleado();
+                } catch (error) {
+                    alert(error.message || 'No se pudo guardar la incidencia.');
+                } finally {
+                    btnSusp.disabled = false;
+                    btnBaja.disabled = false;
+                }
+            };
+
+            btnSusp.onclick = () => resolver('suspension');
+            btnBaja.onclick = () => resolver('baja');
+            if (btnCancelar) {
+                btnCancelar.onclick = () => {
+                    panel.style.display = 'none';
+                    if (formEl) formEl.style.display = 'block';
+                };
+            }
+            panel.style.display = 'block';
         }
 
         function mostrarPanelQr(resultado) {
