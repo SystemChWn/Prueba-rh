@@ -117,27 +117,54 @@
 
     function deduplicarPorIdentidad(empleados) {
         const resultado = [];
+        const porCurp = new Map();
+        const porNombre = new Map();
+
+        const agregarIndice = (mapa, clave, idx) => {
+            if (!clave) return;
+            const lista = mapa.get(clave);
+            if (lista) lista.push(idx);
+            else mapa.set(clave, [idx]);
+        };
+
+        const buscarCoincidencia = (normalized, nombre) => {
+            const empNorm = normalizeText(normalized.empresa).toUpperCase();
+            const candidatos = [
+                ...(normalized.curp ? (porCurp.get(normalized.curp) || []) : []),
+                ...(nombre ? (porNombre.get(nombre) || []) : []),
+            ];
+            for (const idx of candidatos) {
+                const existente = resultado[idx];
+                if (!existente) continue;
+                const empEx = normalizeText(existente.empresa).toUpperCase();
+                if (!empNorm || !empEx || empNorm === empEx) {
+                    return idx;
+                }
+            }
+            return -1;
+        };
+
         (Array.isArray(empleados) ? empleados : []).forEach((item) => {
             const normalized = normalizeEmpleado(item);
             const nombre = normalizeNombre(nombreVisible(normalized));
-            const index = resultado.findIndex((existente) => {
-                const mismaEmpresa = !normalized.empresa || !existente.empresa
-                    || normalizeText(normalized.empresa).toUpperCase() === normalizeText(existente.empresa).toUpperCase();
-                const mismoCurp = normalized.curp && normalizeCurp(existente.curp) === normalized.curp;
-                const mismoNombre = nombre && normalizeNombre(nombreVisible(existente)) === nombre;
-                return mismaEmpresa && (mismoCurp || mismoNombre);
-            });
+            const index = buscarCoincidencia(normalized, nombre);
 
             if (index < 0) {
+                const nuevoIdx = resultado.length;
                 resultado.push(normalized);
+                agregarIndice(porCurp, normalized.curp, nuevoIdx);
+                agregarIndice(porNombre, nombre, nuevoIdx);
                 return;
             }
 
             const existente = resultado[index];
             const preferirIncoming = parseFechaValor(normalized.fecha_ingreso) >= parseFechaValor(existente.fecha_ingreso);
-            resultado[index] = preferirIncoming
+            const combinado = preferirIncoming
                 ? mergeEmpleadoRecords(existente, normalized)
                 : mergeEmpleadoRecords(normalized, existente);
+            resultado[index] = combinado;
+            agregarIndice(porCurp, combinado.curp, index);
+            agregarIndice(porNombre, normalizeNombre(nombreVisible(combinado)), index);
         });
 
         return resultado;
@@ -151,18 +178,36 @@
         }
     }
 
+    let cachedRawStorage = null;
+    let cachedEmpleadosList = null;
+
     function getEmpleados() {
-        const parsed = safeParse(localStorage.getItem(STORAGE_KEY), []);
+        const raw = localStorage.getItem(STORAGE_KEY) || '';
+        if (cachedEmpleadosList && raw === cachedRawStorage) {
+            return cachedEmpleadosList;
+        }
+        const parsed = safeParse(raw, []);
         const empleados = Array.isArray(parsed) ? parsed : [];
         const deduplicados = deduplicarPorIdentidad(empleados);
         if (deduplicados.length !== empleados.length) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(deduplicados));
+            setEmpleados(deduplicados);
+            return deduplicados;
         }
+        cachedRawStorage = raw;
+        cachedEmpleadosList = deduplicados;
         return deduplicados;
     }
 
     function setEmpleados(empleados) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(empleados));
+        try {
+            const serializado = JSON.stringify(empleados);
+            localStorage.setItem(STORAGE_KEY, serializado);
+            cachedRawStorage = serializado;
+            cachedEmpleadosList = empleados;
+        } catch (_) {
+            // Si localStorage excede cuota con miles de registros, mantenemos el caché en memoria sin bloquear la página.
+            cachedEmpleadosList = empleados;
+        }
     }
 
     function getMatchIndex(empleados, incoming) {
@@ -226,16 +271,43 @@
     }
 
     function upsertMany(lista) {
-        const empleados = getEmpleados();
+        const empleados = getEmpleados().slice();
+        const porCurp = new Map();
+        const porId = new Map();
+        const porNombre = new Map();
+
+        empleados.forEach((emp, idx) => {
+            const curp = normalizeCurp(emp.curp);
+            const regId = normalizeText(emp.registro_id);
+            const nom = normalizeNombre(nombreVisible(emp));
+            if (curp) porCurp.set(curp, idx);
+            if (regId) porId.set(regId, idx);
+            if (nom) porNombre.set(nom, idx);
+        });
 
         (Array.isArray(lista) ? lista : []).forEach((item) => {
             const normalized = normalizeEmpleado(item);
-            const index = getMatchIndex(empleados, normalized);
+            const curp = normalizeCurp(normalized.curp);
+            const regId = normalizeText(normalized.registro_id);
+            const nom = normalizeNombre(nombreVisible(normalized));
+            let index = -1;
+            if (curp && porCurp.has(curp)) index = porCurp.get(curp);
+            else if (regId && porId.has(regId)) index = porId.get(regId);
+            else if (nom && porNombre.has(nom)) index = porNombre.get(nom);
+
             if (index >= 0) {
                 empleados[index] = mergeEmpleadoRecords(empleados[index], normalized);
             } else {
+                index = empleados.length;
                 empleados.push(normalized);
             }
+            const actualizado = empleados[index];
+            const c2 = normalizeCurp(actualizado.curp);
+            const r2 = normalizeText(actualizado.registro_id);
+            const n2 = normalizeNombre(nombreVisible(actualizado));
+            if (c2) porCurp.set(c2, index);
+            if (r2) porId.set(r2, index);
+            if (n2) porNombre.set(n2, index);
         });
 
         setEmpleados(deduplicarPorIdentidad(empleados));
@@ -405,7 +477,7 @@
     }
 
     function subscribeVistas(callback) {
-        if (typeof callback !== 'function') return () => {};
+        if (typeof callback !== 'function') return () => { };
 
         const onStorage = (event) => {
             if (event.key === UPDATE_KEY) {

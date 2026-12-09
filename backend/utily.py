@@ -2810,6 +2810,7 @@ def obtener_ingresos(empresa=None):
                         , ingresos_puesto.area
                         , ingresos_puesto.puesto
                         , ingresos_puesto.turno
+                        , r.curp
                     FROM ingresos_puesto
                     LEFT JOIN registro r ON r.id = ingresos_puesto.registro_id
                     WHERE UPPER(REPLACE(ingresos_puesto.empresa, ' ', '_')) = %s
@@ -2831,6 +2832,7 @@ def obtener_ingresos(empresa=None):
                 'area': row[7] or '',
                 'puesto': row[8] or '',
                 'turno': row[9] or '',
+                'curp': row[10] or '',
             }
             for row in rows
         ]
@@ -3087,6 +3089,53 @@ def importar_empleados(empresa):
                 cur.execute("ALTER TABLE registro ADD COLUMN IF NOT EXISTS fecha_inactivo TIMESTAMP")
                 cols_registro = obtener_columnas(cur, 'registro')
 
+                # Precargar índices de la empresa para evitar 4*N consultas en cargas grandes.
+                por_no_emp = {}
+                por_curp_emp = {}
+                por_nombre_emp = {}
+                por_curp_global = {}
+                ingreso_por_registro = {}
+
+                cur.execute(
+                    """
+                    SELECT ip.id, ip.registro_id, TRIM(COALESCE(ip.no_empleado, '')),
+                           UPPER(TRIM(COALESCE(r.curp, ''))),
+                           UPPER(TRIM(COALESCE(r.nombre_completo, '')))
+                    FROM ingresos_puesto AS ip
+                    JOIN registro AS r ON r.id = ip.registro_id
+                    WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
+                    ORDER BY ip.id ASC
+                    """,
+                    (empresa_clave,),
+                )
+                for ing_id, reg_id, n_emp, curp_e, nom_e in cur.fetchall():
+                    ingreso_por_registro[reg_id] = ing_id
+                    if n_emp:
+                        por_no_emp[n_emp] = reg_id
+                    if curp_e:
+                        por_curp_emp[curp_e] = reg_id
+                    if nom_e:
+                        por_nombre_emp[nom_e] = reg_id
+
+                curps_lote = list({
+                    str(item.get('curp') or '').strip().upper()
+                    for item in filas
+                    if isinstance(item, dict) and str(item.get('curp') or '').strip()
+                })
+                if curps_lote:
+                    cur.execute(
+                        """
+                        SELECT id, UPPER(TRIM(COALESCE(curp, '')))
+                        FROM registro
+                        WHERE UPPER(TRIM(COALESCE(curp, ''))) = ANY(%s)
+                        ORDER BY id ASC
+                        """,
+                        (curps_lote,),
+                    )
+                    for reg_id, curp_g in cur.fetchall():
+                        if curp_g:
+                            por_curp_global[curp_g] = reg_id
+
                 for item in filas:
                     if not isinstance(item, dict):
                         omitidos += 1
@@ -3172,71 +3221,13 @@ def importar_empleados(empresa):
                         'salario': _limpiar_campo_importacion(item.get('salario'), 50),
                     }
 
-                    registro_id = None
-                    if no_empleado:
-                        cur.execute(
-                            """
-                            SELECT ip.registro_id
-                            FROM ingresos_puesto AS ip
-                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
-                              AND TRIM(COALESCE(ip.no_empleado, '')) = %s
-                            ORDER BY ip.id DESC
-                            LIMIT 1
-                            """,
-                            (empresa_clave, no_empleado),
-                        )
-                        fila = cur.fetchone()
-                        if fila:
-                            registro_id = fila[0]
-
-                    if not registro_id and curp:
-                        cur.execute(
-                            """
-                            SELECT r.id
-                            FROM registro AS r
-                            JOIN ingresos_puesto AS ip ON ip.registro_id = r.id
-                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
-                              AND UPPER(TRIM(COALESCE(r.curp, ''))) = %s
-                            ORDER BY r.id DESC
-                            LIMIT 1
-                            """,
-                            (empresa_clave, curp),
-                        )
-                        fila = cur.fetchone()
-                        if fila:
-                            registro_id = fila[0]
-
-                    if not registro_id and nombre_completo:
-                        cur.execute(
-                            """
-                            SELECT r.id
-                            FROM registro AS r
-                            JOIN ingresos_puesto AS ip ON ip.registro_id = r.id
-                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
-                              AND UPPER(TRIM(COALESCE(r.nombre_completo, ''))) = UPPER(TRIM(%s))
-                            ORDER BY r.id DESC
-                            LIMIT 1
-                            """,
-                            (empresa_clave, nombre_completo),
-                        )
-                        fila = cur.fetchone()
-                        if fila:
-                            registro_id = fila[0]
-
-                    if not registro_id and curp:
-                        cur.execute(
-                            """
-                            SELECT id
-                            FROM registro
-                            WHERE UPPER(TRIM(COALESCE(curp, ''))) = %s
-                            ORDER BY id DESC
-                            LIMIT 1
-                            """,
-                            (curp,),
-                        )
-                        fila = cur.fetchone()
-                        if fila:
-                            registro_id = fila[0]
+                    nombre_upper = nombre_completo.upper() if nombre_completo else ''
+                    registro_id = (
+                        (por_no_emp.get(no_empleado) if no_empleado else None)
+                        or (por_curp_emp.get(curp) if curp else None)
+                        or (por_nombre_emp.get(nombre_upper) if nombre_upper else None)
+                        or (por_curp_global.get(curp) if curp else None)
+                    )
 
                     if registro_id:
                         updates = []
@@ -3256,19 +3247,8 @@ def importar_empleados(empresa):
                                 values,
                             )
 
-                        cur.execute(
-                            """
-                            SELECT id
-                            FROM ingresos_puesto
-                            WHERE registro_id = %s
-                              AND UPPER(REPLACE(COALESCE(empresa, ''), ' ', '_')) = %s
-                            ORDER BY id DESC
-                            LIMIT 1
-                            """,
-                            (registro_id, empresa_clave),
-                        )
-                        ingreso_existente = cur.fetchone()
-                        if ingreso_existente:
+                        ingreso_existente_id = ingreso_por_registro.get(registro_id)
+                        if ingreso_existente_id:
                             ing_updates = ["empresa = %s"]
                             ing_values = [empresa_db]
                             if nombre_completo:
@@ -3278,7 +3258,7 @@ def importar_empleados(empresa):
                                 if val is not None:
                                     ing_updates.append(f"{col} = %s")
                                     ing_values.append(val)
-                            ing_values.append(ingreso_existente[0])
+                            ing_values.append(ingreso_existente_id)
                             cur.execute(
                                 f"UPDATE ingresos_puesto SET {', '.join(ing_updates)} WHERE id = %s",
                                 ing_values,
@@ -3303,6 +3283,13 @@ def importar_empleados(empresa):
                                     campos_ing['salario'],
                                 ),
                             )
+                            ingreso_por_registro[registro_id] = True
+                        if no_empleado:
+                            por_no_emp[no_empleado] = registro_id
+                        if curp:
+                            por_curp_emp[curp] = registro_id
+                        if nombre_upper:
+                            por_nombre_emp[nombre_upper] = registro_id
                         actualizados += 1
                     else:
                         if not campos_reg['nombre_completo']:
@@ -3336,6 +3323,13 @@ def importar_empleados(empresa):
                                 campos_ing['salario'],
                             ),
                         )
+                        ingreso_por_registro[nuevo_id] = True
+                        if no_empleado:
+                            por_no_emp[no_empleado] = nuevo_id
+                        if curp:
+                            por_curp_emp[curp] = nuevo_id
+                        if nombre_upper:
+                            por_nombre_emp[nombre_upper] = nuevo_id
                         insertados += 1
             conn.commit()
         return jsonify({

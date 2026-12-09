@@ -474,27 +474,48 @@
         return empleados;
     }
 
-    async function subirExcelListadoGeneral({ empresa, file, postConFallback, onSuccess }) {
+    async function subirExcelListadoGeneral({ empresa, file, postConFallback, onSuccess, onProgress }) {
         const empleados = await leerYNormalizarExcel(file);
-        const { respuesta, texto } = await postConFallback(
-            `/api/importar-empleados/${encodeURIComponent(empresa)}`,
-            { empleados },
-        );
-        const resultado = JSON.parse(texto || '{}');
-        if (!respuesta.ok) {
-            throw new Error(resultado.error || `Error ${respuesta.status}: ${texto}`);
+        const TAM_LOTE = 250;
+        let totalInsertados = 0;
+        let totalActualizados = 0;
+        let totalOmitidos = 0;
+
+        for (let inicio = 0; inicio < empleados.length; inicio += TAM_LOTE) {
+            const lote = empleados.slice(inicio, inicio + TAM_LOTE);
+            if (typeof onProgress === 'function') {
+                onProgress(Math.min(inicio + lote.length, empleados.length), empleados.length);
+            }
+            const { respuesta, texto } = await postConFallback(
+                `/api/importar-empleados/${encodeURIComponent(empresa)}`,
+                { empleados: lote },
+            );
+            const resultado = JSON.parse(texto || '{}');
+            if (!respuesta.ok) {
+                throw new Error(resultado.error || `Error ${respuesta.status}: ${texto}`);
+            }
+            totalInsertados += Number(resultado.insertados || 0);
+            totalActualizados += Number(resultado.actualizados || 0);
+            totalOmitidos += Number(resultado.omitidos || 0);
         }
+
         if (typeof onSuccess === 'function') {
             await onSuccess();
         }
         alert(
             `Listado actualizado correctamente.\n` +
-            `Procesados: ${resultado.total || empleados.length}\n` +
-            `Nuevos: ${resultado.insertados || 0}\n` +
-            `Actualizados: ${resultado.actualizados || 0}` +
-            (resultado.omitidos ? `\nOmitidos: ${resultado.omitidos}` : ''),
+            `Procesados: ${empleados.length}\n` +
+            `Nuevos: ${totalInsertados}\n` +
+            `Actualizados: ${totalActualizados}` +
+            (totalOmitidos ? `\nOmitidos: ${totalOmitidos}` : ''),
         );
-        return resultado;
+        return {
+            ok: true,
+            total: empleados.length,
+            insertados: totalInsertados,
+            actualizados: totalActualizados,
+            omitidos: totalOmitidos,
+        };
     }
 
     window.ListadoExcelHelper = {

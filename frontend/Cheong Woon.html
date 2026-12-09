@@ -142,6 +142,14 @@
                 </tr>
             </tbody>
         </table>
+        <div id="paginacion-empleados" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:14px; padding:12px 16px; background:#1e1e1e; border:1px solid #333; border-radius:10px;">
+            <span id="paginacion-info" style="font-size:0.9rem; color:#cbd5e1;"></span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button id="btn-pagina-anterior" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">◀ Anterior</button>
+                <button id="btn-pagina-siguiente" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">Siguiente ▶</button>
+                <button id="btn-pagina-todos" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">Ver todos</button>
+            </div>
+        </div>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -181,6 +189,9 @@
         let searchQuery = '';
         let selectedRegistroIds = new Set();
         let selectedFormat = '';
+        let currentPage = 1;
+        let showAllRows = false;
+        const PAGE_SIZE = 100;
         const FILTER_STATE_KEY = 'cheongWoonFiltersState';
 
         function parseFechaValor(valor) {
@@ -276,25 +287,42 @@
             renderTabla();
         }
 
-        function getEmpleadoConLocal(emp) {
-            const localByCurp = (window.DataManager && emp.curp) ? window.DataManager.getByCurp(emp.curp) : null;
-            const localById = (window.DataManager && !localByCurp && emp.registro_id)
-                ? window.DataManager.getEmpleados().find((it) => String(it.registro_id || '') === String(emp.registro_id || ''))
-                : null;
-            const local = localByCurp || localById || {};
+        function construirIndiceLocal() {
+            const porCurp = new Map();
+            const porId = new Map();
+            if (!window.DataManager) return { porCurp, porId };
+            const lista = window.DataManager.getEmpleados();
+            for (let i = 0; i < lista.length; i += 1) {
+                const it = lista[i];
+                if (!it) continue;
+                const curp = String(it.curp || '').trim().toUpperCase();
+                const regId = String(it.registro_id || '').trim();
+                if (curp) porCurp.set(curp, it);
+                if (regId) porId.set(regId, it);
+            }
+            return { porCurp, porId };
+        }
+
+        function getEmpleadoConLocal(emp, indiceLocal) {
+            const idx = indiceLocal || construirIndiceLocal();
+            const curpKey = emp.curp ? String(emp.curp).trim().toUpperCase() : '';
+            const idKey = emp.registro_id ? String(emp.registro_id).trim() : '';
+            const local = (curpKey && idx.porCurp.get(curpKey))
+                || (idKey && idx.porId.get(idKey))
+                || {};
             return {
                 ...emp,
                 ...local,
-                nombre_completo: local.nombre_completo || emp.nombre_completo || [
-                    local.nombre || emp.nombre,
-                    local.apellido_paterno || emp.apellido_paterno,
-                    local.apellido_materno || emp.apellido_materno,
+                nombre_completo: emp.nombre_completo || local.nombre_completo || [
+                    emp.nombre || local.nombre,
+                    emp.apellido_paterno || local.apellido_paterno,
+                    emp.apellido_materno || local.apellido_materno,
                 ].filter(Boolean).join(' '),
-                no_empleado: local.no_empleado || emp.no_empleado || '',
-                fecha_ingreso: local.fecha_ingreso || local.fecha_registro || emp.fecha_ingreso || emp.fecha_registro || '',
-                area: local.area || emp.area || '',
-                turno: local.turno || emp.turno || '',
-                estatus: String(emp.estatus || (local && local.estatus) || 'ACTIVO').toUpperCase(),
+                no_empleado: emp.no_empleado || local.no_empleado || '',
+                fecha_ingreso: emp.fecha_ingreso || emp.fecha_registro || local.fecha_ingreso || local.fecha_registro || '',
+                area: emp.area || local.area || '',
+                turno: emp.turno || local.turno || '',
+                estatus: String(emp.estatus || local.estatus || 'ACTIVO').toUpperCase(),
             };
         }
 
@@ -363,42 +391,85 @@
             window.location.href = `documentos/checklist.html?${params.toString()}`;
         }
 
-        function matchesSearch(emp) {
-            const displayEmp = getEmpleadoConLocal(emp);
+        function matchesSearch(displayEmp) {
+            if (!searchQuery) return true;
             const text = `${displayEmp.nombre_completo || ''} ${displayEmp.no_empleado || ''}`.toLowerCase();
             return text.includes(searchQuery);
         }
 
+        function actualizarPaginacionUI(totalFiltrados, inicio, fin) {
+            const bar = document.getElementById('paginacion-empleados');
+            const info = document.getElementById('paginacion-info');
+            const btnAnt = document.getElementById('btn-pagina-anterior');
+            const btnSig = document.getElementById('btn-pagina-siguiente');
+            const btnTodos = document.getElementById('btn-pagina-todos');
+            if (!bar) return;
+
+            if (totalFiltrados <= PAGE_SIZE && !showAllRows) {
+                bar.style.display = totalFiltrados ? 'flex' : 'none';
+                if (info) info.textContent = `Mostrando ${totalFiltrados} empleado(s)`;
+                if (btnAnt) btnAnt.style.display = 'none';
+                if (btnSig) btnSig.style.display = 'none';
+                if (btnTodos) btnTodos.style.display = 'none';
+                return;
+            }
+
+            const totalPaginas = showAllRows ? 1 : Math.max(1, Math.ceil(totalFiltrados / PAGE_SIZE));
+            bar.style.display = 'flex';
+            if (info) {
+                info.textContent = showAllRows
+                    ? `Mostrando todos (${totalFiltrados} empleado(s))`
+                    : `Mostrando ${inicio + 1}-${fin} de ${totalFiltrados} empleado(s) · Página ${currentPage} de ${totalPaginas}`;
+            }
+            if (btnAnt) {
+                btnAnt.style.display = showAllRows ? 'none' : 'inline-block';
+                btnAnt.disabled = currentPage <= 1;
+            }
+            if (btnSig) {
+                btnSig.style.display = showAllRows ? 'none' : 'inline-block';
+                btnSig.disabled = currentPage >= totalPaginas;
+            }
+            if (btnTodos) {
+                btnTodos.style.display = 'inline-block';
+                btnTodos.textContent = showAllRows ? `Paginar (${PAGE_SIZE})` : 'Ver todos';
+            }
+        }
+
         function renderTabla() {
-            const visibles = empleadosCache.map(getEmpleadoConLocal).filter((emp) => {
-                const estatus = emp.estatus;
-                if (statusFilter === 'ACTIVOS' && estatus !== 'ACTIVO') return false;
-                if (statusFilter === 'INACTIVOS' && estatus !== 'INACTIVO') return false;
-                if (!matchesDateRange(emp)) return false;
-                return matchesSearch(emp);
-            });
+            const indiceLocal = construirIndiceLocal();
+            const visibles = [];
+            for (let i = 0; i < empleadosCache.length; i += 1) {
+                const emp = getEmpleadoConLocal(empleadosCache[i], indiceLocal);
+                if (statusFilter === 'ACTIVOS' && emp.estatus !== 'ACTIVO') continue;
+                if (statusFilter === 'INACTIVOS' && emp.estatus !== 'INACTIVO') continue;
+                if (!matchesDateRange(emp)) continue;
+                if (!matchesSearch(emp)) continue;
+                visibles.push(emp);
+            }
 
             if (!visibles.length) {
                 cuerpo.innerHTML = `<tr><td colspan="${selectedFormat ? 8 : 7}" style="padding: 12px; text-align: center;">No hay empleados que coincidan con el filtro.</td></tr>`;
+                actualizarPaginacionUI(0, 0, 0);
                 actualizarSeleccionFormatos();
                 return;
             }
 
-            cuerpo.innerHTML = visibles.map(renderFila).join('');
+            const totalPaginas = Math.max(1, Math.ceil(visibles.length / PAGE_SIZE));
+            if (currentPage > totalPaginas) currentPage = totalPaginas;
+            if (currentPage < 1) currentPage = 1;
 
-            cuerpo.querySelectorAll('.seleccion-empleado').forEach((checkbox) => {
-                checkbox.checked = selectedRegistroIds.has(checkbox.value);
-                checkbox.addEventListener('change', () => {
-                    const id = checkbox.value;
-                    if (checkbox.checked) {
-                        selectedRegistroIds.add(id);
-                    } else {
-                        selectedRegistroIds.delete(id);
-                    }
-                    actualizarSeleccionFormatos();
-                    saveFilterState();
+            const inicio = showAllRows ? 0 : (currentPage - 1) * PAGE_SIZE;
+            const fin = showAllRows ? visibles.length : Math.min(inicio + PAGE_SIZE, visibles.length);
+            const paginaActual = visibles.slice(inicio, fin);
+
+            cuerpo.innerHTML = paginaActual.map((emp) => renderFilaResuelta(emp)).join('');
+            actualizarPaginacionUI(visibles.length, inicio, fin);
+
+            if (selectedFormat) {
+                cuerpo.querySelectorAll('.seleccion-empleado').forEach((checkbox) => {
+                    checkbox.checked = selectedRegistroIds.has(checkbox.value);
                 });
-            });
+            }
 
             actualizarSeleccionFormatos();
             saveFilterState();
@@ -510,8 +581,7 @@
             throw new Error(`No se pudo conectar con el servidor (${API_BASES.join(' | ')}): ${ultimoErrorRed ? ultimoErrorRed.message : 'Error desconocido de red'}`);
         }
 
-        function renderFila(emp) {
-            const displayEmp = getEmpleadoConLocal(emp);
+        function renderFilaResuelta(displayEmp) {
             const nombre = displayEmp.nombre_completo || '';
             const estatus = displayEmp.estatus;
             const color = estatus === 'ACTIVO' ? '#28a745' : '#dc3545';
@@ -530,6 +600,10 @@
                     <td style="padding: 12px; text-align: center;">${estatusHtml}</td>
                 </tr>
             `;
+        }
+
+        function renderFila(emp) {
+            return renderFilaResuelta(getEmpleadoConLocal(emp));
         }
 
         function getSeleccionadosParaFormato() {
@@ -595,11 +669,10 @@
                 }
 
                 const empleados = JSON.parse(texto || '[]');
-                await completarTurnosDesdeFicha(empleados);
                 empleadosCache = window.DataManager && typeof window.DataManager.deduplicate === 'function'
                     ? window.DataManager.deduplicate(empleados)
                     : (Array.isArray(empleados) ? empleados : []);
-                if (window.DataManager && Array.isArray(empleadosCache)) {
+                if (window.DataManager && Array.isArray(empleadosCache) && empleadosCache.length <= 500) {
                     window.DataManager.upsertMany(empleadosCache.map((emp) => ({
                         registro_id: emp.registro_id,
                         no_empleado: emp.no_empleado || '',
@@ -665,6 +738,7 @@
         function actualizarFiltrosDesdeUI() {
             statusFilter = (filterEstatus ? filterEstatus.value : 'TODOS') || 'TODOS';
             searchQuery = String(buscador ? buscador.value : '').trim().toLowerCase();
+            currentPage = 1;
             renderTabla();
         }
 
@@ -676,14 +750,19 @@
         }
 
         if (buscador) {
+            let searchDebounceTimer = null;
             buscador.addEventListener('input', function() {
-                actualizarFiltrosDesdeUI();
-                saveFilterState();
+                clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = setTimeout(() => {
+                    actualizarFiltrosDesdeUI();
+                    saveFilterState();
+                }, 150);
             });
         }
 
         if (fechaDesdeInput) {
             fechaDesdeInput.addEventListener('change', () => {
+                currentPage = 1;
                 renderTabla();
                 saveFilterState();
             });
@@ -691,10 +770,37 @@
 
         if (fechaHastaInput) {
             fechaHastaInput.addEventListener('change', () => {
+                currentPage = 1;
                 renderTabla();
                 saveFilterState();
             });
         }
+
+        document.getElementById('btn-pagina-anterior')?.addEventListener('click', () => {
+            if (currentPage > 1) {
+                currentPage -= 1;
+                renderTabla();
+            }
+        });
+        document.getElementById('btn-pagina-siguiente')?.addEventListener('click', () => {
+            currentPage += 1;
+            renderTabla();
+        });
+        document.getElementById('btn-pagina-todos')?.addEventListener('click', () => {
+            showAllRows = !showAllRows;
+            currentPage = 1;
+            renderTabla();
+        });
+
+        cuerpo.addEventListener('change', (event) => {
+            const checkbox = event.target.closest('.seleccion-empleado');
+            if (!checkbox) return;
+            const id = checkbox.value;
+            if (checkbox.checked) selectedRegistroIds.add(id);
+            else selectedRegistroIds.delete(id);
+            actualizarSeleccionFormatos();
+            saveFilterState();
+        });
 
         if (btnLimpiarFiltros) {
             btnLimpiarFiltros.addEventListener('click', clearFilters);
@@ -716,17 +822,22 @@
                 const file = event.target.files && event.target.files[0];
                 if (!file || isRecruitmentLimited) return;
                 btnSubirExcel.disabled = true;
+                const textoOriginal = btnSubirExcel.textContent;
                 try {
                     await window.ListadoExcelHelper.subirExcelListadoGeneral({
                         empresa: 'CHEONG_WOON',
                         file,
                         postConFallback,
+                        onProgress: (enviados, total) => {
+                            btnSubirExcel.textContent = `Subiendo ${enviados}/${total}...`;
+                        },
                         onSuccess: cargarEmpleadosCheongWoon,
                     });
                 } catch (error) {
                     alert(`No se pudo subir el Excel: ${error.message}`);
                 } finally {
                     btnSubirExcel.disabled = false;
+                    btnSubirExcel.textContent = textoOriginal;
                     inputSubirExcel.value = '';
                 }
             });
