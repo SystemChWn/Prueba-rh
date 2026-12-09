@@ -109,7 +109,14 @@
                     <button id="btn-registro-induccion-del-dia" type="button">Registro de Inducción</button>
                 </div>
             </details>
-            <button id="btn-descargar-excel" type="button" class="accion-principal admin-only">Listado General</button>
+            <details class="acciones-menu admin-only" id="menu-listado-general">
+                <summary>Listado General</summary>
+                <div class="acciones-dropdown">
+                    <button id="btn-subir-excel" type="button">Subir</button>
+                    <button id="btn-descargar-excel" type="button">Descargar</button>
+                </div>
+            </details>
+            <input id="input-subir-excel" type="file" accept=".xlsx,.xls" style="display:none;" />
             <div id="seleccion-formatos" class="seleccion-formatos">
                 <span id="seleccion-contador" class="seleccion-contador">Selecciona un documento automatizado</span>
                 <button id="btn-generar-formato" type="button" class="accion-principal">Generar formato</button>
@@ -137,7 +144,9 @@
         </table>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="data-manager.js"></script>
+    <script src="listado-excel.js"></script>
     <script>
         const currentHost = window.location.hostname;
         const PORT = '8001';
@@ -151,6 +160,8 @@
         const fechaHastaInput = document.getElementById('filtro-fecha-hasta');
         const btnLimpiarFiltros = document.getElementById('btn-limpiar-filtros');
         const btnDescargarExcel = document.getElementById('btn-descargar-excel');
+        const btnSubirExcel = document.getElementById('btn-subir-excel');
+        const inputSubirExcel = document.getElementById('input-subir-excel');
         const accessUser = JSON.parse(sessionStorage.getItem('accesoUsuario') || '{}');
         const accessPermissions = Array.isArray(accessUser.permisos)
             ? accessUser.permisos.map((permission) => String(permission).trim().toLowerCase())
@@ -591,6 +602,7 @@
                 if (window.DataManager && Array.isArray(empleadosCache)) {
                     window.DataManager.upsertMany(empleadosCache.map((emp) => ({
                         registro_id: emp.registro_id,
+                        no_empleado: emp.no_empleado || '',
                         curp: emp.curp || '',
                         nombre_completo: emp.nombre_completo || [
                             emp.nombre, emp.apellido_paterno, emp.apellido_materno,
@@ -691,6 +703,32 @@
         if (btnDescargarExcel) {
             btnDescargarExcel.addEventListener('click', () => {
                 if (!isRecruitmentLimited) descargarExcelEmpleados('CHEONG_WOON');
+            });
+        }
+
+        if (btnSubirExcel && inputSubirExcel) {
+            btnSubirExcel.addEventListener('click', () => {
+                if (isRecruitmentLimited) return;
+                inputSubirExcel.value = '';
+                inputSubirExcel.click();
+            });
+            inputSubirExcel.addEventListener('change', async (event) => {
+                const file = event.target.files && event.target.files[0];
+                if (!file || isRecruitmentLimited) return;
+                btnSubirExcel.disabled = true;
+                try {
+                    await window.ListadoExcelHelper.subirExcelListadoGeneral({
+                        empresa: 'CHEONG_WOON',
+                        file,
+                        postConFallback,
+                        onSuccess: cargarEmpleadosCheongWoon,
+                    });
+                } catch (error) {
+                    alert(`No se pudo subir el Excel: ${error.message}`);
+                } finally {
+                    btnSubirExcel.disabled = false;
+                    inputSubirExcel.value = '';
+                }
             });
         }
 

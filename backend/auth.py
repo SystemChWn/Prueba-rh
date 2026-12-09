@@ -105,6 +105,7 @@ PERMISOS_POR_ENDPOINT = {
     # Solo admin.
     'actualizar_empleado': ADMIN,
     'exportar_empleados': ADMIN,
+    'importar_empleados': ADMIN,
     'exportar_excel': ADMIN,
     'eliminar_empleado_completo': ADMIN,
     'incidencias_empleado': ADMIN,

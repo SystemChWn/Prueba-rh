@@ -2840,13 +2840,58 @@ def obtener_ingresos(empresa=None):
         return (f"ERROR: {str(e)}", 500)
 
 
+def dividir_nombre_apellidos(nombre_completo):
+    """Divide nombre completo: las 2 últimas palabras son apellidos y el resto es nombre."""
+    palabras = [p for p in re.split(r'\s+', str(nombre_completo or '').strip()) if p]
+    if not palabras:
+        return '', ''
+    if len(palabras) >= 3:
+        return ' '.join(palabras[:-2]), ' '.join(palabras[-2:])
+    if len(palabras) == 2:
+        return palabras[0], palabras[1]
+    return palabras[0], ''
+
+
+def _normalizar_fecha_importacion(valor):
+    if valor is None:
+        return None
+    if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+        num = float(valor)
+        if 10000 <= num <= 90000:
+            base = datetime(1899, 12, 30)
+            return (base + timedelta(days=int(num))).date().isoformat()
+        return None
+    texto = str(valor).strip()
+    if not texto:
+        return None
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%Y/%m/%d'):
+        try:
+            return datetime.strptime(texto[:10], fmt).date().isoformat()
+        except ValueError:
+            pass
+    try:
+        return datetime.fromisoformat(texto.replace('Z', '+00:00')).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _limpiar_campo_importacion(valor, max_len=None):
+    texto = str(valor or '').strip()
+    if not texto:
+        return None
+    if max_len and len(texto) > max_len:
+        texto = texto[:max_len].strip()
+    return texto or None
+
+
 @app.route('/api/exportar-empleados/<empresa>', methods=['GET'])
 def exportar_empleados(empresa):
     empresa = (empresa or '').strip().upper()
     if not empresa:
         return ("ERROR: El parámetro empresa es obligatorio", 400)
 
-    filtro_estatus = '' if request.args.get('todos') == '1' else """
+    incluir_todos = request.args.get('todos') == '1'
+    filtro_estatus = '' if incluir_todos else """
                       AND (
                           COALESCE(NULLIF(UPPER(TRIM(r.estatus)), ''), 'ACTIVO') = 'ACTIVO'
                           OR (
@@ -2939,14 +2984,25 @@ def exportar_empleados(empresa):
             for field in ('fecha_registro', 'fecha_nacimiento', 'fecha_inactivo'):
                 if empleado[field]:
                     empleado[field] = empleado[field].isoformat()
+            if incluir_todos:
+                nom_split, ape_split = dividir_nombre_apellidos(empleado.get('nombre_completo'))
+                empleado['nombre'] = nom_split
+                empleado['apellidos'] = ape_split
             data.append(empleado)
 
         workbook = openpyxl.Workbook()
         worksheet = workbook.active
         worksheet.title = 'Empleados'
-        columnas = (
+        columnas_base = [
             ('fecha_registro', 'fecha_registro'),
             ('nombre_completo', 'nombre_completo'),
+        ]
+        if incluir_todos:
+            columnas_base.extend([
+                ('nombre', 'nombre'),
+                ('apellidos', 'apellidos'),
+            ])
+        columnas = tuple(columnas_base + [
             ('fecha_nacimiento', 'fecha_nacimiento'),
             ('edad', 'edad'),
             ('genero', 'genero'),
@@ -2972,7 +3028,7 @@ def exportar_empleados(empresa):
             ('area', 'area'),
             ('turno', 'turno'),
             ('salario', 'salario'),
-        )
+        ])
         worksheet.append([titulo for _, titulo in columnas])
 
         for empleado in data:
@@ -3004,6 +3060,294 @@ def exportar_empleados(empresa):
     except Exception as e:
         print(f"Error al exportar empleados: {e}")
         return (f"ERROR: {str(e)}", 500)
+
+
+@app.route('/api/importar-empleados/<empresa>', methods=['POST'])
+def importar_empleados(empresa):
+    empresa_clave = (empresa or '').strip().upper().replace(' ', '_')
+    if not empresa_clave:
+        return jsonify({'error': 'El parámetro empresa es obligatorio.'}), 400
+    empresa_db = empresa_clave.replace('_', ' ')
+
+    payload = request.get_json(silent=True) or {}
+    filas = payload.get('empleados') if isinstance(payload, dict) else None
+    if not isinstance(filas, list) or not filas:
+        return jsonify({'error': 'No se recibieron filas válidas para importar.'}), 400
+
+    insertados = 0
+    actualizados = 0
+    omitidos = 0
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                asegurar_esquema_ingresos_puesto(cur)
+                asegurar_columna_nombre_completo(cur)
+                cur.execute("ALTER TABLE registro ADD COLUMN IF NOT EXISTS estatus VARCHAR(20) DEFAULT 'ACTIVO'")
+                cur.execute("ALTER TABLE registro ADD COLUMN IF NOT EXISTS fecha_inactivo TIMESTAMP")
+                cols_registro = obtener_columnas(cur, 'registro')
+
+                for item in filas:
+                    if not isinstance(item, dict):
+                        omitidos += 1
+                        continue
+
+                    nombre_completo = _limpiar_campo_importacion(item.get('nombre_completo'), 100)
+                    if not nombre_completo:
+                        nombre_part = _limpiar_campo_importacion(item.get('nombre'))
+                        apellidos_part = _limpiar_campo_importacion(item.get('apellidos'))
+                        if not apellidos_part:
+                            apellidos_part = ' '.join(filter(None, (
+                                _limpiar_campo_importacion(item.get('apellido_paterno')),
+                                _limpiar_campo_importacion(item.get('apellido_materno')),
+                            )))
+                        nombre_completo = _limpiar_campo_importacion(
+                            ' '.join(filter(None, (nombre_part, apellidos_part))),
+                            100,
+                        )
+
+                    no_empleado = _limpiar_campo_importacion(item.get('no_empleado'), 50)
+                    curp = _limpiar_campo_importacion(item.get('curp'), 18)
+                    if curp:
+                        curp = curp.upper()
+                    rfc = _limpiar_campo_importacion(item.get('rfc'), 13)
+                    if rfc:
+                        rfc = rfc.upper()
+
+                    if not nombre_completo and not no_empleado:
+                        omitidos += 1
+                        continue
+
+                    edad_raw = item.get('edad')
+                    edad_val = None
+                    if edad_raw not in (None, ''):
+                        try:
+                            edad_num = int(float(str(edad_raw).strip()))
+                            if 0 < edad_num < 120:
+                                edad_val = edad_num
+                        except (TypeError, ValueError):
+                            edad_val = None
+
+                    fecha_registro = _normalizar_fecha_importacion(item.get('fecha_registro') or item.get('fecha_ingreso'))
+                    fecha_nacimiento = _normalizar_fecha_importacion(item.get('fecha_nacimiento'))
+                    estatus_raw = _limpiar_campo_importacion(item.get('estatus'), 20)
+                    estatus_norm = None
+                    if estatus_raw:
+                        estatus_norm = 'INACTIVO' if estatus_raw.upper() in {'INACTIVO', 'BAJA'} else 'ACTIVO'
+
+                    cp_val = _limpiar_campo_importacion(item.get('codigo_postal'), 10)
+                    if cp_val and cp_val.isdigit() and len(cp_val) < 5:
+                        cp_val = cp_val.zfill(5)
+
+                    campos_reg = {
+                        'fecha_registro': fecha_registro,
+                        'nombre_completo': nombre_completo,
+                        'fecha_nacimiento': fecha_nacimiento,
+                        'edad': edad_val,
+                        'genero': _limpiar_campo_importacion(item.get('genero'), 30),
+                        'estado_civil': _limpiar_campo_importacion(item.get('estado_civil'), 30),
+                        'nacionalidad': _limpiar_campo_importacion(item.get('nacionalidad'), 60),
+                        'curp': curp,
+                        'rfc': rfc,
+                        'nss': _limpiar_campo_importacion(item.get('nss'), 20),
+                        'tel_movil': _limpiar_campo_importacion(item.get('tel_movil'), 20),
+                        'correo': _limpiar_campo_importacion(item.get('correo'), 255),
+                        'codigo_postal': cp_val,
+                        'colonia': _limpiar_campo_importacion(item.get('colonia'), 150),
+                        'calle': _limpiar_campo_importacion(item.get('calle'), 150),
+                        'num_ext': _limpiar_campo_importacion(item.get('num_ext'), 20),
+                        'num_int': _limpiar_campo_importacion(item.get('num_int'), 20),
+                        'municipio': _limpiar_campo_importacion(item.get('municipio'), 150),
+                        'estado': _limpiar_campo_importacion(item.get('estado'), 100),
+                        'nombre_emergencia': _limpiar_campo_importacion(item.get('nombre_emergencia'), 255),
+                        'parentesco_emergencia': _limpiar_campo_importacion(item.get('parentesco_emergencia'), 100),
+                        'telefono_emergencia': _limpiar_campo_importacion(item.get('telefono_emergencia'), 20),
+                        'estatus': estatus_norm,
+                    }
+                    campos_ing = {
+                        'no_empleado': no_empleado,
+                        'puesto': _limpiar_campo_importacion(item.get('puesto'), 150),
+                        'area': _limpiar_campo_importacion(item.get('area'), 150),
+                        'turno': _limpiar_campo_importacion(item.get('turno'), 50),
+                        'salario': _limpiar_campo_importacion(item.get('salario'), 50),
+                    }
+
+                    registro_id = None
+                    if no_empleado:
+                        cur.execute(
+                            """
+                            SELECT ip.registro_id
+                            FROM ingresos_puesto AS ip
+                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
+                              AND TRIM(COALESCE(ip.no_empleado, '')) = %s
+                            ORDER BY ip.id DESC
+                            LIMIT 1
+                            """,
+                            (empresa_clave, no_empleado),
+                        )
+                        fila = cur.fetchone()
+                        if fila:
+                            registro_id = fila[0]
+
+                    if not registro_id and curp:
+                        cur.execute(
+                            """
+                            SELECT r.id
+                            FROM registro AS r
+                            JOIN ingresos_puesto AS ip ON ip.registro_id = r.id
+                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
+                              AND UPPER(TRIM(COALESCE(r.curp, ''))) = %s
+                            ORDER BY r.id DESC
+                            LIMIT 1
+                            """,
+                            (empresa_clave, curp),
+                        )
+                        fila = cur.fetchone()
+                        if fila:
+                            registro_id = fila[0]
+
+                    if not registro_id and nombre_completo:
+                        cur.execute(
+                            """
+                            SELECT r.id
+                            FROM registro AS r
+                            JOIN ingresos_puesto AS ip ON ip.registro_id = r.id
+                            WHERE UPPER(REPLACE(COALESCE(ip.empresa, ''), ' ', '_')) = %s
+                              AND UPPER(TRIM(COALESCE(r.nombre_completo, ''))) = UPPER(TRIM(%s))
+                            ORDER BY r.id DESC
+                            LIMIT 1
+                            """,
+                            (empresa_clave, nombre_completo),
+                        )
+                        fila = cur.fetchone()
+                        if fila:
+                            registro_id = fila[0]
+
+                    if not registro_id and curp:
+                        cur.execute(
+                            """
+                            SELECT id
+                            FROM registro
+                            WHERE UPPER(TRIM(COALESCE(curp, ''))) = %s
+                            ORDER BY id DESC
+                            LIMIT 1
+                            """,
+                            (curp,),
+                        )
+                        fila = cur.fetchone()
+                        if fila:
+                            registro_id = fila[0]
+
+                    if registro_id:
+                        updates = []
+                        values = []
+                        for col, val in campos_reg.items():
+                            if col in cols_registro and val is not None:
+                                updates.append(f"{col} = %s")
+                                values.append(val)
+                        if estatus_norm == 'INACTIVO':
+                            updates.append("fecha_inactivo = COALESCE(fecha_inactivo, CURRENT_TIMESTAMP)")
+                        elif estatus_norm == 'ACTIVO':
+                            updates.append("fecha_inactivo = NULL")
+                        if updates:
+                            values.append(registro_id)
+                            cur.execute(
+                                f"UPDATE registro SET {', '.join(updates)} WHERE id = %s",
+                                values,
+                            )
+
+                        cur.execute(
+                            """
+                            SELECT id
+                            FROM ingresos_puesto
+                            WHERE registro_id = %s
+                              AND UPPER(REPLACE(COALESCE(empresa, ''), ' ', '_')) = %s
+                            ORDER BY id DESC
+                            LIMIT 1
+                            """,
+                            (registro_id, empresa_clave),
+                        )
+                        ingreso_existente = cur.fetchone()
+                        if ingreso_existente:
+                            ing_updates = ["empresa = %s"]
+                            ing_values = [empresa_db]
+                            if nombre_completo:
+                                ing_updates.append("nombre_candidato = %s")
+                                ing_values.append(nombre_completo)
+                            for col, val in campos_ing.items():
+                                if val is not None:
+                                    ing_updates.append(f"{col} = %s")
+                                    ing_values.append(val)
+                            ing_values.append(ingreso_existente[0])
+                            cur.execute(
+                                f"UPDATE ingresos_puesto SET {', '.join(ing_updates)} WHERE id = %s",
+                                ing_values,
+                            )
+                        else:
+                            cur.execute(
+                                """
+                                INSERT INTO ingresos_puesto (
+                                    registro_id, nombre_candidato, empresa, no_empleado,
+                                    puesto, area, turno, salario
+                                )
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                                """,
+                                (
+                                    registro_id,
+                                    nombre_completo or no_empleado or 'Empleado',
+                                    empresa_db,
+                                    campos_ing['no_empleado'],
+                                    campos_ing['puesto'],
+                                    campos_ing['area'],
+                                    campos_ing['turno'],
+                                    campos_ing['salario'],
+                                ),
+                            )
+                        actualizados += 1
+                    else:
+                        if not campos_reg['nombre_completo']:
+                            campos_reg['nombre_completo'] = no_empleado or 'Empleado'
+                        if not campos_reg['estatus']:
+                            campos_reg['estatus'] = 'ACTIVO'
+                        cols_insert = [col for col, val in campos_reg.items() if col in cols_registro and val is not None]
+                        vals_insert = [campos_reg[col] for col in cols_insert]
+                        placeholders = ', '.join(['%s'] * len(cols_insert))
+                        cur.execute(
+                            f"INSERT INTO registro ({', '.join(cols_insert)}) VALUES ({placeholders}) RETURNING id",
+                            vals_insert,
+                        )
+                        nuevo_id = cur.fetchone()[0]
+                        cur.execute(
+                            """
+                            INSERT INTO ingresos_puesto (
+                                registro_id, nombre_candidato, empresa, no_empleado,
+                                puesto, area, turno, salario
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                            """,
+                            (
+                                nuevo_id,
+                                campos_reg['nombre_completo'],
+                                empresa_db,
+                                campos_ing['no_empleado'],
+                                campos_ing['puesto'],
+                                campos_ing['area'],
+                                campos_ing['turno'],
+                                campos_ing['salario'],
+                            ),
+                        )
+                        insertados += 1
+            conn.commit()
+        return jsonify({
+            'ok': True,
+            'total': len(filas),
+            'insertados': insertados,
+            'actualizados': actualizados,
+            'omitidos': omitidos,
+        }), 200
+    except Exception as e:
+        print(f"Error al importar empleados: {e}")
+        return jsonify({'error': f'No se pudo importar el listado: {e}'}), 500
 
 
 @app.route('/obtener-empleado/<int:registro_id>', methods=['GET'])

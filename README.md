@@ -41,7 +41,7 @@ git clone git@github.com:SystemChWn/Prueba-rh.git
 cd Prueba-rh
 ```
 
-(Si ya existe una copia porque hiciste esto antes, en vez de clonar de nuevo entra a la carpeta y corre `git pull` para traer los cambios más recientes.)
+(Si ya existe una copia porque hiciste esto antes, en vez de clonar de nuevo e ntra a la carpeta y corre `git pull` para traer los cambios más recientes.)
 
 ### 3. Configurar las variables de entorno
 

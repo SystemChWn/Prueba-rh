@@ -7,6 +7,9 @@ import utily
 class FakeCursor:
     def __init__(self):
         self.queries = []
+        self.rows = []
+        self.fetchone_results = []
+        self.executed = []
 
     def __enter__(self):
         return self
@@ -16,9 +19,29 @@ class FakeCursor:
 
     def execute(self, query, params=None):
         self.queries.append(query)
+        self.executed.append((query, params))
+        if 'FROM information_schema.columns' in query:
+            self.rows = [
+                ('fecha_registro',), ('nombre_completo',), ('fecha_nacimiento',),
+                ('edad',), ('genero',), ('estado_civil',), ('nacionalidad',),
+                ('curp',), ('rfc',), ('nss',), ('tel_movil',), ('correo',),
+                ('codigo_postal',), ('colonia',), ('calle',), ('num_ext',),
+                ('num_int',), ('municipio',), ('estado',), ('nombre_emergencia',),
+                ('parentesco_emergencia',), ('telefono_emergencia',), ('estatus',),
+            ]
+        elif 'RETURNING id' in query:
+            self.fetchone_results = [(501,)]
+        else:
+            self.rows = []
+            self.fetchone_results = []
+
+    def fetchone(self):
+        if self.fetchone_results:
+            return self.fetchone_results.pop(0)
+        return None
 
     def fetchall(self):
-        return []
+        return self.rows
 
 
 class FakeConnection:
@@ -33,6 +56,9 @@ class FakeConnection:
 
     def cursor(self):
         return self.fake_cursor
+
+    def commit(self):
+        pass
 
 
 class ListadoGeneralTests(unittest.TestCase):
@@ -67,6 +93,59 @@ class ListadoGeneralTests(unittest.TestCase):
         self.assertIn('r.nombre_completo,', query)
         self.assertNotIn('r.apellido_paterno', query)
         self.assertNotIn('r.apellido_materno', query)
+
+    def test_dividir_nombre_apellidos_y_export_listado_general(self):
+        import io
+        import openpyxl
+
+        self.assertEqual(
+            utily.dividir_nombre_apellidos('JUAN CARLOS PEREZ LOPEZ'),
+            ('JUAN CARLOS', 'PEREZ LOPEZ'),
+        )
+        self.assertEqual(
+            utily.dividir_nombre_apellidos('ANA FLORES'),
+            ('ANA', 'FLORES'),
+        )
+
+        response = self.exportar('?todos=1')
+        self.assertEqual(response.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(response.data))
+        headers = [cell.value for cell in wb.active[1]]
+        self.assertIn('nombre_completo', headers)
+        self.assertIn('nombre', headers)
+        self.assertIn('apellidos', headers)
+
+        response_sin_todos = self.exportar()
+        wb2 = openpyxl.load_workbook(io.BytesIO(response_sin_todos.data))
+        headers2 = [cell.value for cell in wb2.active[1]]
+        self.assertNotIn('nombre', headers2)
+        self.assertNotIn('apellidos', headers2)
+
+    def test_importar_empleados_inserta_registros_y_deja_faltantes_en_blanco(self):
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            response = self.client.post(
+                '/api/importar-empleados/CHEONG_WOON',
+                json={
+                    'empleados': [
+                        {
+                            'nombre': 'JUAN CARLOS',
+                            'apellidos': 'PEREZ LOPEZ',
+                            'no_empleado': '2050',
+                            'codigo_postal': '66600',
+                            'municipio': 'Apodaca',
+                            'estado': 'Nuevo León',
+                            'colonia': '',
+                        }
+                    ]
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['insertados'], 1)
+        insert_reg = next(p for q, p in self.cursor.executed if 'INSERT INTO registro' in q)
+        self.assertIn('JUAN CARLOS PEREZ LOPEZ', insert_reg)
+        self.assertIn('66600', insert_reg)
 
 
 if __name__ == '__main__':

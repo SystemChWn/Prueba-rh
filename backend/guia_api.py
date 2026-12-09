@@ -41,6 +41,7 @@ RUTAS_OCULTAS = {
     ('POST', '/api/empleados/<int:registro_id>/incidencias/<int:incidencia_id>/reenviar-qr'),
     ('GET', '/api/empleados/<int:registro_id>/incidencias/<int:incidencia_id>/archivo'),  # binario personal
     ('POST', '/api/guardar-ingresos'),        # lote; el bot usa guardar-ingreso
+    ('POST', '/api/importar-empleados/<empresa>'),  # carga Excel desde Listado General web
 }
 
 EMPRESA = 'CHEONG_WOON o KRONOS'
