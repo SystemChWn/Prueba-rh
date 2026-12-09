@@ -24,6 +24,18 @@
         return String(valor).replace(/\s+/g, ' ').trim();
     }
 
+    function normalizarGenero(valor) {
+        const raw = normalizarTextoBusqueda(valor);
+        if (!raw) return '';
+        if (raw === 'M' || raw === 'H' || raw === 'HOMBRE' || raw === 'MALE' || raw === 'VARON' || raw.startsWith('MASC')) {
+            return 'MASCULINO';
+        }
+        if (raw === 'F' || raw === 'MUJER' || raw === 'FEMALE' || raw.startsWith('FEM')) {
+            return 'FEMENINO';
+        }
+        return limpiarTexto(valor).toUpperCase();
+    }
+
     function dividirNombreApellidos(nombreCompleto) {
         const limpio = limpiarTexto(nombreCompleto);
         if (!limpio) return { nombre: '', apellidos: '' };
@@ -96,10 +108,8 @@
         const normOrig = normalizarTextoBusqueda(textoOriginal);
         const normTerm = normalizarTextoBusqueda(termino);
         if (!normTerm) return textoOriginal;
-        const idx = normOrig.indexOf(normTerm);
-        if (idx < 0) return textoOriginal;
+        if (!normOrig.includes(normTerm)) return textoOriginal;
 
-        // Reconstruye removiendo el segmento coincidente de forma tolerante a acentos.
         const pattern = normTerm
             .split('')
             .map((ch) => (ch === ' ' ? '\\s+' : escaparRegex(ch)))
@@ -127,7 +137,7 @@
         let restante = limpiarTexto(domicilioTexto);
         if (!restante) return resultado;
 
-        // 1. Identificar primero el Código Postal (prioriza etiqueta C.P./CP o coincidencia en catálogo).
+        // 1. Identificar primero el Código Postal.
         const cpEtiquetado = restante.match(/\b(?:C\.?\s*P\.?|CODIGO\s+POSTAL)\s*:?\s*#?\s*(\d{5})\b/i);
         let cpEncontrado = cpEtiquetado ? cpEtiquetado[1] : '';
         if (!cpEncontrado) {
@@ -162,7 +172,7 @@
             }
         }
 
-        // 2. Quitar municipio/estado conocidos y etiquetas de estado si quedaron en el texto.
+        // 2. Quitar municipio/estado conocidos.
         if (resultado.estado) {
             restante = quitarTerminoDeTexto(restante, resultado.estado);
             restante = restante.replace(/\bN\.?\s*L\.?\b/gi, ' ').trim();
@@ -171,7 +181,7 @@
             restante = quitarTerminoDeTexto(restante, resultado.municipio);
         }
 
-        // 3. Si aún no hay colonia, buscar etiqueta explícita "Col." o "Colonia".
+        // 3. Colonia explícita si aún no se encontró.
         if (!resultado.colonia) {
             const colMatch = restante.match(/\b(?:COL\.?|COLONIA)\s*:?\s*([^,]+)(?:,|$)/i);
             if (colMatch) {
@@ -189,7 +199,7 @@
             restante = restante.replace(intMatch[0], ' ').trim();
         }
 
-        // 5. Número exterior (#123, No. 123, 123A, S/N) después del nombre de la calle.
+        // 5. Número exterior después del nombre de la calle.
         const extMatch = restante.match(/\b(?:NO\.?|NUM\.?|N[UÚ]MERO|#)\s*:?\s*(\d+[A-Za-z0-9\-]*|S\/N)\b/i)
             || restante.match(/(?:^|\s)(\d{1,5}[A-Za-z]?|S\/N)(?=\s*(?:,|$))/);
         if (extMatch) {
@@ -197,8 +207,8 @@
             restante = restante.replace(extMatch[0], ' ').trim();
         }
 
-        // 6. Lo restante corresponde a la calle (limpio de etiquetas y comas sobrantes).
-        let calleLimpia = restante
+        // 6. Calle restante.
+        const calleLimpia = restante
             .replace(/^\s*(?:CALLE|C\.|AV\.?|AVENIDA|BLVD\.?|BOULEVARD|PRIV\.?|PRIVADA)\s+/i, (m) => {
                 return /^\s*(?:CALLE|C\.)\s+/i.test(m) ? '' : m;
             })
@@ -212,6 +222,21 @@
         return resultado;
     }
 
+    const MESES_TEXTO = {
+        ene: '01', enero: '01', jan: '01',
+        feb: '02', febrero: '02',
+        mar: '03', marzo: '03',
+        abr: '04', abril: '04', apr: '04',
+        may: '05', mayo: '05',
+        jun: '06', junio: '06',
+        jul: '07', julio: '07',
+        ago: '08', agosto: '08', aug: '08',
+        sep: '09', sept: '09', septiembre: '09', set: '09',
+        oct: '10', octubre: '10',
+        nov: '11', noviembre: '11',
+        dic: '12', diciembre: '12', dec: '12',
+    };
+
     function normalizarFechaExcel(valor) {
         if (valor === null || valor === undefined || valor === '') return '';
         if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
@@ -220,7 +245,13 @@
             const d = String(valor.getDate()).padStart(2, '0');
             return `${y}-${m}-${d}`;
         }
-        if (typeof valor === 'number' && valor > 10000 && valor < 90000) {
+        if (typeof valor === 'number' && Number.isFinite(valor) && valor >= 1 && valor < 100000) {
+            if (typeof XLSX !== 'undefined' && XLSX.SSF && typeof XLSX.SSF.parse_date_code === 'function') {
+                const parsed = XLSX.SSF.parse_date_code(valor);
+                if (parsed && parsed.y && parsed.m && parsed.d) {
+                    return `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+                }
+            }
             const utcDays = Math.floor(valor - 25569);
             const fecha = new Date(utcDays * 86400 * 1000);
             if (!Number.isNaN(fecha.getTime())) {
@@ -228,109 +259,224 @@
             }
         }
         const texto = limpiarTexto(valor);
-        const iso = texto.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+        if (!texto) return '';
+
+        // Número en texto (ej. "34773")
+        if (/^\d{4,5}(\.\d+)?$/.test(texto)) {
+            const num = Number(texto);
+            if (num >= 1000 && num < 100000) {
+                return normalizarFechaExcel(num);
+            }
+        }
+
+        const iso = texto.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
         if (iso) {
             return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
         }
-        const latam = texto.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+
+        const latam = texto.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
         if (latam) {
-            return `${latam[3]}-${latam[2].padStart(2, '0')}-${latam[1].padStart(2, '0')}`;
+            let p1 = Number(latam[1]);
+            let p2 = Number(latam[2]);
+            let anio = Number(latam[3]);
+            if (latam[3].length === 2) {
+                anio += anio <= 35 ? 2000 : 1900;
+            }
+            let dia = p1;
+            let mes = p2;
+            if (mes > 12 && dia <= 12) {
+                // Formato MM/DD/YYYY cuando el segundo número excede 12
+                dia = p2;
+                mes = p1;
+            }
+            if (mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31) {
+                return `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+            }
         }
+
+        // Fechas con mes en texto: "15-mar-1995", "15 de marzo de 1995", "15 ENE 90"
+        const mesTextoMatch = texto
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .match(/(\d{1,2})\s*(?:de\s+|[\/\-\s])([a-z]{3,10})\s*(?:de(?:l)?\s+|[\/\-\s])(\d{2,4})/);
+        if (mesTextoMatch) {
+            const mesNum = MESES_TEXTO[mesTextoMatch[2]];
+            if (mesNum) {
+                let anio = Number(mesTextoMatch[3]);
+                if (mesTextoMatch[3].length === 2) {
+                    anio += anio <= 35 ? 2000 : 1900;
+                }
+                const dia = mesTextoMatch[1].padStart(2, '0');
+                return `${String(anio).padStart(4, '0')}-${mesNum}-${dia}`;
+            }
+        }
+
         return texto;
     }
 
     const ALIAS_ENCABEZADOS = {
+        // Lugar de nacimiento / procedencia (evaluados antes que 'nacimiento' o 'estado')
+        lugar_de_nacimiento: 'procedencia',
+        lugar_nacimiento: 'procedencia',
+        lug_nacimiento: 'procedencia',
+        estado_de_nacimiento: 'procedencia',
+        estado_nacimiento: 'procedencia',
+        entidad_nacimiento: 'procedencia',
+        municipio_nacimiento: 'procedencia',
+        de_donde_vienes: 'procedencia',
+        procedencia: 'procedencia',
+        origen: 'procedencia',
+        nacionalidad: 'nacionalidad',
+
+        // Emergencia (evaluados antes que 'nombre' o 'telefono')
+        nombre_emergencia: 'nombre_emergencia',
+        contacto_emergencia: 'nombre_emergencia',
+        emergencia_nombre: 'nombre_emergencia',
+        parentesco_emergencia: 'parentesco_emergencia',
+        emergencia_parentesco: 'parentesco_emergencia',
+        parentesco: 'parentesco_emergencia',
+        telefono_emergencia: 'telefono_emergencia',
+        tel_emergencia: 'telefono_emergencia',
+        emergencia_telefono: 'telefono_emergencia',
+        tel_contacto: 'telefono_emergencia',
+
+        // Fechas
+        fecha_de_nacimiento: 'fecha_nacimiento',
+        fecha_nacimiento: 'fecha_nacimiento',
+        fec_nacimiento: 'fecha_nacimiento',
+        f_nacimiento: 'fecha_nacimiento',
+        fecha_nac: 'fecha_nacimiento',
+        fec_nac: 'fecha_nacimiento',
+        f_nac: 'fecha_nacimiento',
+        nacimiento: 'fecha_nacimiento',
+        fecha_de_registro: 'fecha_registro',
         fecha_registro: 'fecha_registro',
-        fecha_ingreso: 'fecha_registro',
         fecha_de_ingreso: 'fecha_registro',
-        ingreso: 'fecha_registro',
+        fecha_ingreso: 'fecha_registro',
+        fec_ingreso: 'fecha_registro',
+        f_ingreso: 'fecha_registro',
         fecha_alta: 'fecha_registro',
+        ingreso: 'fecha_registro',
+
+        // Nombres
         nombre_completo: 'nombre_completo',
         nombre_del_empleado: 'nombre_completo',
-        empleado: 'nombre_completo',
-        nombre: 'nombre',
-        nombres: 'nombre',
+        nombre_empleado: 'nombre_completo',
+        apellido_paterno: 'apellido_paterno',
+        primer_apellido: 'apellido_paterno',
+        ap_paterno: 'apellido_paterno',
+        apellido_materno: 'apellido_materno',
+        segundo_apellido: 'apellido_materno',
+        ap_materno: 'apellido_materno',
         apellidos: 'apellidos',
         apellido: 'apellidos',
-        apellido_paterno: 'apellido_paterno',
-        paterno: 'apellido_paterno',
-        apellido_materno: 'apellido_materno',
-        materno: 'apellido_materno',
-        fecha_nacimiento: 'fecha_nacimiento',
-        fecha_de_nacimiento: 'fecha_nacimiento',
-        nacimiento: 'fecha_nacimiento',
+        nombres: 'nombre',
+        nombre: 'nombre',
+
+        // Personales e IDs
         edad: 'edad',
         genero: 'genero',
         sexo: 'genero',
         estado_civil: 'estado_civil',
         edo_civil: 'estado_civil',
-        nacionalidad: 'nacionalidad',
         curp: 'curp',
         rfc: 'rfc',
+        numero_seguro_social: 'nss',
+        numero_de_seguro_social: 'nss',
+        no_de_seguro_social: 'nss',
+        num_seguro_social: 'nss',
+        seguro_social: 'nss',
+        no_imss: 'nss',
+        no_nss: 'nss',
         nss: 'nss',
         imss: 'nss',
-        numero_seguro_social: 'nss',
-        tel_movil: 'tel_movil',
         telefono_movil: 'tel_movil',
+        tel_movil: 'tel_movil',
+        tel_celular: 'tel_movil',
         telefono: 'tel_movil',
         celular: 'tel_movil',
-        tel: 'tel_movil',
-        correo: 'correo',
+        movil: 'tel_movil',
         correo_electronico: 'correo',
+        correo: 'correo',
         email: 'correo',
         e_mail: 'correo',
+
+        // Domicilio
+        domicilio_completo: 'domicilio',
+        direccion_completa: 'domicilio',
         domicilio: 'domicilio',
         direccion: 'domicilio',
-        direccion_completa: 'domicilio',
-        domicilio_completo: 'domicilio',
         codigo_postal: 'codigo_postal',
-        cp: 'codigo_postal',
+        cod_postal: 'codigo_postal',
         c_p: 'codigo_postal',
+        cp: 'codigo_postal',
         colonia: 'colonia',
         calle: 'calle',
+        numero_exterior: 'num_ext',
+        num_exterior: 'num_ext',
+        no_exterior: 'num_ext',
         num_ext: 'num_ext',
         no_ext: 'num_ext',
-        numero_exterior: 'num_ext',
         exterior: 'num_ext',
+        numero_interior: 'num_int',
+        num_interior: 'num_int',
+        no_interior: 'num_int',
         num_int: 'num_int',
         no_int: 'num_int',
-        numero_interior: 'num_int',
         interior: 'num_int',
         municipio: 'municipio',
         delegacion: 'municipio',
         alcaldia: 'municipio',
         ciudad: 'municipio',
+        entidad_federativa: 'estado',
         estado: 'estado',
         entidad: 'estado',
-        nombre_emergencia: 'nombre_emergencia',
-        contacto_emergencia: 'nombre_emergencia',
-        parentesco_emergencia: 'parentesco_emergencia',
-        parentesco: 'parentesco_emergencia',
-        telefono_emergencia: 'telefono_emergencia',
-        tel_emergencia: 'telefono_emergencia',
-        no_empleado: 'no_empleado',
+
+        // Laborales
+        numero_de_empleado: 'no_empleado',
         numero_empleado: 'no_empleado',
         num_empleado: 'no_empleado',
+        no_empleado: 'no_empleado',
         no_emp: 'no_empleado',
-        emp: 'no_empleado',
+        num_emp: 'no_empleado',
+        clave_empleado: 'no_empleado',
+        id_empleado: 'no_empleado',
         puesto: 'puesto',
-        area: 'area',
+        categoria: 'puesto',
         departamento: 'area',
+        area: 'area',
         turno: 'turno',
+        salario_diario: 'salario',
         salario: 'salario',
         sueldo: 'salario',
         estatus: 'estatus',
         status: 'estatus',
     };
 
+    const ALIAS_ORDENADOS = Object.entries(ALIAS_ENCABEZADOS)
+        .sort((a, b) => b[0].length - a[0].length);
+
     function mapearCampoEncabezado(rawHeader) {
         const clave = normalizarClave(rawHeader);
         if (!clave) return '';
         if (ALIAS_ENCABEZADOS[clave]) return ALIAS_ENCABEZADOS[clave];
-        for (const [alias, campo] of Object.entries(ALIAS_ENCABEZADOS)) {
+        for (const [alias, campo] of ALIAS_ORDENADOS) {
             if (clave.includes(alias)) return campo;
         }
         return '';
+    }
+
+    function calcularEdadTexto(fechaIso) {
+        if (!fechaIso || !/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) return '';
+        const partes = fechaIso.split('-').map(Number);
+        const hoy = new Date();
+        let edad = hoy.getFullYear() - partes[0];
+        const mDiff = (hoy.getMonth() + 1) - partes[1];
+        if (mDiff < 0 || (mDiff === 0 && hoy.getDate() < partes[2])) {
+            edad -= 1;
+        }
+        return edad > 0 && edad < 120 ? String(edad) : '';
     }
 
     async function leerYNormalizarExcel(file) {
@@ -349,20 +495,21 @@
         }
 
         let headerIdx = -1;
+        let mejorPuntaje = 0;
         let columnasMapeadas = [];
-        for (let i = 0; i < Math.min(filasRaw.length, 10); i += 1) {
+        for (let i = 0; i < Math.min(filasRaw.length, 25); i += 1) {
             const row = filasRaw[i];
             if (!Array.isArray(row)) continue;
             const mapped = row.map(mapearCampoEncabezado);
             const reconocidas = mapped.filter(Boolean).length;
-            if (reconocidas >= 2) {
+            if (reconocidas >= 2 && reconocidas > mejorPuntaje) {
+                mejorPuntaje = reconocidas;
                 headerIdx = i;
                 columnasMapeadas = mapped;
-                break;
             }
         }
         if (headerIdx < 0) {
-            throw new Error('No se reconocieron encabezados válidos en el Excel (ej. nombre_completo, nombre, apellidos, no_empleado).');
+            throw new Error('No se reconocieron encabezados válidos en el Excel (ej. nombre_completo, nombre, apellidos, CURP, RFC, NSS).');
         }
 
         const cpMap = await cargarCatalogoCPMap();
@@ -378,11 +525,13 @@
                 const campo = columnasMapeadas[c];
                 if (!campo) continue;
                 const val = row[c];
-                if (limpiarTexto(val) === '') continue;
+                if (limpiarTexto(val) === '' && typeof val !== 'number') continue;
                 if (campo === 'fecha_registro' || campo === 'fecha_nacimiento') {
-                    rawObj[campo] = normalizarFechaExcel(val);
+                    const f = normalizarFechaExcel(val);
+                    if (f && !rawObj[campo]) rawObj[campo] = f;
                 } else {
-                    rawObj[campo] = limpiarTexto(val);
+                    const txt = limpiarTexto(val);
+                    if (txt && !rawObj[campo]) rawObj[campo] = txt;
                 }
             }
 
@@ -432,21 +581,31 @@
                 if (!estado) estado = infoCP.estado || '';
             }
 
-            if (!nombreCompleto && !rawObj.no_empleado) continue;
+            const curp = limpiarTexto(rawObj.curp || '').toUpperCase();
+            const rfc = limpiarTexto(rawObj.rfc || '').toUpperCase();
+            const nss = limpiarTexto(rawObj.nss || '');
+            const genero = normalizarGenero(rawObj.genero || '');
+            const fechaNac = rawObj.fecha_nacimiento || '';
+            const edad = rawObj.edad || calcularEdadTexto(fechaNac);
+            const nacionalidad = limpiarTexto(rawObj.nacionalidad || '');
+            const procedencia = limpiarTexto(rawObj.procedencia || '');
+
+            if (!nombreCompleto && !rawObj.no_empleado && !curp && !rfc && !nss) continue;
 
             empleados.push({
                 fecha_registro: rawObj.fecha_registro || '',
                 nombre_completo: nombreCompleto,
                 nombre,
                 apellidos,
-                fecha_nacimiento: rawObj.fecha_nacimiento || '',
-                edad: rawObj.edad || '',
-                genero: rawObj.genero || '',
+                fecha_nacimiento: fechaNac,
+                edad,
+                genero,
                 estado_civil: rawObj.estado_civil || '',
-                nacionalidad: rawObj.nacionalidad || '',
-                curp: rawObj.curp || '',
-                rfc: rawObj.rfc || '',
-                nss: rawObj.nss || '',
+                nacionalidad,
+                procedencia,
+                curp,
+                rfc,
+                nss,
                 tel_movil: rawObj.tel_movil || '',
                 correo: rawObj.correo || '',
                 codigo_postal: cp,
@@ -506,7 +665,7 @@
             `Listado actualizado correctamente.\n` +
             `Procesados: ${empleados.length}\n` +
             `Nuevos: ${totalInsertados}\n` +
-            `Actualizados: ${totalActualizados}` +
+            `Actualizados (solo datos nuevos/faltantes): ${totalActualizados}` +
             (totalOmitidos ? `\nOmitidos: ${totalOmitidos}` : ''),
         );
         return {
@@ -520,6 +679,8 @@
 
     window.ListadoExcelHelper = {
         dividirNombreApellidos,
+        normalizarGenero,
+        normalizarFechaExcel,
         parsearDomicilio,
         leerYNormalizarExcel,
         subirExcelListadoGeneral,

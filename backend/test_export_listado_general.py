@@ -24,7 +24,7 @@ class FakeCursor:
             self.rows = [
                 ('fecha_registro',), ('nombre_completo',), ('fecha_nacimiento',),
                 ('edad',), ('genero',), ('estado_civil',), ('nacionalidad',),
-                ('curp',), ('rfc',), ('nss',), ('tel_movil',), ('correo',),
+                ('procedencia',), ('curp',), ('rfc',), ('nss',), ('tel_movil',), ('correo',),
                 ('codigo_postal',), ('colonia',), ('calle',), ('num_ext',),
                 ('num_int',), ('municipio',), ('estado',), ('nombre_emergencia',),
                 ('parentesco_emergencia',), ('telefono_emergencia',), ('estatus',),
@@ -121,6 +121,17 @@ class ListadoGeneralTests(unittest.TestCase):
         self.assertNotIn('nombre', headers2)
         self.assertNotIn('apellidos', headers2)
 
+        response_activos = self.exportar('?solo_activos=1')
+        self.assertEqual(response_activos.status_code, 200)
+        query_activos = [q for q in self.cursor.queries if 'FROM registro AS r' in q][-1]
+        self.assertIn("= 'ACTIVO'", query_activos)
+        self.assertNotIn("'INACTIVO'", query_activos)
+        wb_act = openpyxl.load_workbook(io.BytesIO(response_activos.data))
+        headers_act = [cell.value for cell in wb_act.active[1]]
+        self.assertIn('nombre', headers_act)
+        self.assertIn('apellidos', headers_act)
+        self.assertIn('lugar_nacimiento', headers_act)
+
     def test_importar_empleados_inserta_registros_y_deja_faltantes_en_blanco(self):
         with patch.object(utily, 'get_db_connection', return_value=self.connection):
             response = self.client.post(
@@ -131,6 +142,9 @@ class ListadoGeneralTests(unittest.TestCase):
                             'nombre': 'JUAN CARLOS',
                             'apellidos': 'PEREZ LOPEZ',
                             'no_empleado': '2050',
+                            'genero': 'M',
+                            'nacionalidad': 'MEXICANA',
+                            'procedencia': 'MONTERREY, NL',
                             'codigo_postal': '66600',
                             'municipio': 'Apodaca',
                             'estado': 'Nuevo León',
@@ -145,7 +159,42 @@ class ListadoGeneralTests(unittest.TestCase):
         self.assertEqual(data['insertados'], 1)
         insert_reg = next(p for q, p in self.cursor.executed if 'INSERT INTO registro' in q)
         self.assertIn('JUAN CARLOS PEREZ LOPEZ', insert_reg)
+        self.assertIn('MASCULINO', insert_reg)
+        self.assertIn('MONTERREY, NL', insert_reg)
         self.assertIn('66600', insert_reg)
+
+    def test_importar_empleados_deduplica_por_curp_rfc_nss_y_solo_llena_vacios(self):
+        with patch.object(utily, 'get_db_connection', return_value=self.connection):
+            response = self.client.post(
+                '/api/importar-empleados/CHEONG_WOON',
+                json={
+                    'empleados': [
+                        {
+                            'nombre_completo': 'ANA MARIA FLORES',
+                            'curp': 'FOMA900101MNL01',
+                            'rfc': 'FOMA900101',
+                            'nss': '',
+                            'genero': 'F',
+                        },
+                        {
+                            'nombre_completo': 'ANA MARIA FLORES CAMBIADO',
+                            'curp': 'FOMA900101MNL01',
+                            'rfc': 'FOMA900101XYZ',
+                            'nss': '12345678901',
+                            'genero': 'M',
+                        },
+                    ]
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data['insertados'], 1)
+        self.assertEqual(data['actualizados'], 1)
+        update_reg = next((q, p) for q, p in self.cursor.executed if 'UPDATE registro SET' in q)
+        self.assertIn('nss = %s', update_reg[0])
+        self.assertNotIn('nombre_completo = %s', update_reg[0])
+        self.assertNotIn('genero = %s', update_reg[0])
+        self.assertIn('12345678901', update_reg[1])
 
 
 if __name__ == '__main__':

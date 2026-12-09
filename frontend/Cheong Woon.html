@@ -540,7 +540,7 @@
             if (isRecruitmentLimited) return;
             for (const baseUrl of API_BASES) {
                 try {
-                    const respuesta = await fetch(`${baseUrl}/api/exportar-empleados/${encodeURIComponent(empresa)}?todos=1`);
+                    const respuesta = await fetch(`${baseUrl}/api/exportar-empleados/${encodeURIComponent(empresa)}?solo_activos=1`);
                     if (!respuesta.ok) {
                         throw new Error(`Error ${respuesta.status}: ${await respuesta.text()}`);
                     }

@@ -1833,6 +1833,7 @@
             'turno': document.getElementById('turno'),
             'salario': document.getElementById('salario'),
             'pago': document.getElementById('pago'),
+            'contrasena-chatbot': contrasenaChatbotEl,
         };
 
         if (btnVerContrasenaChatbot) {
@@ -2024,11 +2025,19 @@
             throw new Error(`No se pudo conectar con el servidor (${API_BASES.join(' | ')}): ${ultimoErrorRed ? ultimoErrorRed.message : 'Error desconocido de red'}`);
         }
 
+        function normalizarGeneroDisplay(valor) {
+            const raw = String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+            if (!raw) return '';
+            if (raw === 'M' || raw === 'H' || raw.startsWith('MASC') || raw === 'HOMBRE' || raw === 'MALE') return 'MASCULINO';
+            if (raw === 'F' || raw.startsWith('FEM') || raw === 'MUJER' || raw === 'FEMALE') return 'FEMENINO';
+            return String(valor || '').trim().toUpperCase();
+        }
+
         function fillFields(data) {
             fields['nombre-display'].value = getDisplayValue(data.nombre_completo);
             fields['fecha-nacimiento'].value = getDisplayValue(data.fecha_nacimiento);
             fields['edad'].value = getDisplayValue(data.edad);
-            setSelectValue(fields['genero'], data.genero);
+            setSelectValue(fields['genero'], normalizarGeneroDisplay(data.genero));
             setSelectValue(fields['estado-civil'], data.estado_civil);
             fields['nacionalidad'].value = getDisplayValue(data.nacionalidad);
             fields['curp'].value = getDisplayValue(data.curp).toUpperCase();
@@ -2239,11 +2248,12 @@
             const curp = getCurpActual();
             if (!curp) return;
             const existing = window.DataManager.getByCurp(curp);
+            const nombreActual = fields['nombre-display'] ? fields['nombre-display'].value.trim() : '';
             const merged = {
                 ...existing,
                 registro_id: registroId,
                 curp,
-                nombre_completo: originalData && originalData.nombre_completo ? originalData.nombre_completo : '',
+                nombre_completo: nombreActual || (originalData && originalData.nombre_completo ? originalData.nombre_completo : ''),
                 fecha_ingreso: fields['fecha-ingreso'].value.trim(),
                 fecha_nacimiento: fields['fecha-nacimiento'].value.trim(),
                 edad: fields['edad'].value.trim(),
@@ -2382,16 +2392,17 @@
 
         function applyReadOnlyState(isEdit) {
             document.body.classList.toggle('is-editing', Boolean(isEdit));
-            const permanentlyLocked = new Set(['fecha-nacimiento', 'edad', 'genero']);
-            Object.entries(fields).forEach(([fieldKey, el]) => {
+            Object.entries(fields).forEach(([, el]) => {
                 if (!el) return;
-                const isName = fieldKey === 'nombre-display';
                 if (el.tagName === 'SELECT') {
-                    el.disabled = permanentlyLocked.has(fieldKey) ? true : !isEdit;
+                    el.disabled = !isEdit;
                     return;
                 }
-                el.readOnly = (isName || permanentlyLocked.has(fieldKey)) ? true : !isEdit;
+                el.readOnly = !isEdit;
             });
+            if (btnVerContrasenaChatbot) {
+                btnVerContrasenaChatbot.disabled = !isEdit && !(contrasenaChatbotEl && contrasenaChatbotEl.value);
+            }
         }
 
         function setPhotoPreviewFromUrl(url, { persist = false } = {}) {
@@ -2618,8 +2629,9 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
 
         async function guardarCambios() {
             if (isRecruitmentLimited) return;
+            const nombreEditado = fields['nombre-display'] ? fields['nombre-display'].value.trim() : '';
             const payload = {
-                nombre_completo: originalData && originalData.nombre_completo ? String(originalData.nombre_completo).trim() : '',
+                nombre_completo: nombreEditado || (originalData && originalData.nombre_completo ? String(originalData.nombre_completo).trim() : ''),
                 fecha_nacimiento: fields['fecha-nacimiento'].value.trim(),
                 fecha_ingreso: fields['fecha-ingreso'].value.trim(),
                 fecha_ingreso_raw: fields['fecha-ingreso'].value.trim(),
@@ -2648,6 +2660,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 salario: fields['salario'].value.trim(),
                 pago: fields['pago'].value.trim(),
                 empresa: companyName.textContent.trim(),
+                contrasena_chatbot: contrasenaChatbotEl ? contrasenaChatbotEl.value.trim() : '',
             };
 
             try {
@@ -2660,7 +2673,11 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 const data = JSON.parse(texto || '{}');
                 originalData = data;
                 fillFields(data);
+                if (contrasenaChatbotEl) {
+                    contrasenaChatbotEl.value = data.contrasena_chatbot || '';
+                }
                 companyName.textContent = getCompanyFromName(data.empresa || '');
+                document.title = `${data.nombre_completo || 'Empleado'} - ${companyName.textContent}`;
                 currentEmployeeCurp = String(data.curp || currentEmployeeCurp).toUpperCase();
                 saveLocalProfile();
                 window.actualizarVistas();
