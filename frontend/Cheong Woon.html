@@ -584,7 +584,7 @@
         }
 
         function actualizarOpcionesFiltros() {
-            const empleados = empleadosCache.map(getEmpleadoConLocal);
+            const empleados = empleadosCache.map((emp) => getEmpleadoConLocal(emp));
             areaFilter = actualizarOpcionesCatalogo(filtroArea, 'Todas las áreas', empleados.map((emp) => emp.area), areaFilter);
             turnoFilter = actualizarOpcionesCatalogo(filtroTurno, 'Todos los turnos', empleados.map((emp) => emp.turno), turnoFilter);
         }
@@ -650,7 +650,7 @@
             const ahora = new Date();
             const fechaHoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
             return empleadosCache
-                .map(getEmpleadoConLocal)
+                .map((emp) => getEmpleadoConLocal(emp))
                 .filter((emp) => obtenerClaveFecha(emp.fecha_ingreso || emp.fecha_registro) === fechaHoy);
         }
 
@@ -913,7 +913,7 @@
         function getSeleccionadosParaFormato() {
             const idsSeleccionados = new Set([...selectedRegistroIds].filter(Boolean));
             return empleadosCache
-                .map(getEmpleadoConLocal)
+                .map((emp) => getEmpleadoConLocal(emp))
                 .filter((emp) => idsSeleccionados.has(String(emp.registro_id || '')));
         }
 
