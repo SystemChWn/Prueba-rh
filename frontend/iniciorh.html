@@ -39,7 +39,25 @@
         .agenda-create-btn:hover { background: #007bff; color: white; }
 
         #calendar { flex: 2; min-width: 0; background: #2c2c2c; padding: 15px; border-radius: 8px; }
-        #agenda { flex: 1; min-height: 0; background: #2c2c2c; padding: 15px; border-radius: 8px; overflow-y: auto; }
+        #agenda { flex: 1; min-height: 0; height: 100%; background: #2c2c2c; padding: 15px; border-radius: 8px; overflow-y: auto; }
+        .hora-linea-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+        .hora-campo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .hora-campo-card label { margin-bottom: 0; }
+        .hora-select-wrap { display: flex; align-items: center; gap: 8px; background: #1a1a1a; border: 1px solid #444; border-radius: 8px; padding: 4px 10px; }
+        .hora-select-wrap:focus-within { border-color: #007bff; box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25); }
+        .hora-select-icon-btn { background: transparent; border: none; color: #9ec5fe; padding: 4px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 6px; }
+        .hora-select-icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+        .hora-select-wrap select { flex: 1; min-width: 0; background: transparent; border: none; color: #fff; font-size: 0.95rem; font-family: inherit; cursor: pointer; outline: none; padding: 7px 2px; margin: 0; }
+        .hora-select-wrap select option { background: #1e1e1e; color: #fff; }
+        .cumple-estilo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+        .cumple-swatches, .cumple-emojis { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+        .cumple-swatch-btn { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease; }
+        .cumple-swatch-btn.active { border-color: #fff; transform: scale(1.12); }
+        .cumple-emoji-btn { background: #1a1a1a; border: 1px solid #444; color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 1.1rem; cursor: pointer; line-height: 1.2; }
+        .cumple-emoji-btn.active { border-color: #007bff; background: #1f3a5f; }
+        .cumple-custom-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+        .cumple-custom-row input[type="color"] { width: 38px; height: 32px; padding: 2px; border: 1px solid #444; border-radius: 6px; background: #1a1a1a; cursor: pointer; margin-bottom: 0; }
+        .cumple-custom-row input[type="text"] { width: 70px; text-align: center; font-size: 1.05rem; margin-bottom: 0; padding: 6px; }
         
         .fc { color: #fff; }
         .fc .fc-toolbar-title { text-transform: uppercase !important; }
@@ -179,10 +197,15 @@
             resize: vertical;
         }
 
+        .tipo-evento-options {
+            justify-content: center;
+        }
+
         .modal-actions {
             display: flex;
-            justify-content: flex-end;
+            justify-content: center;
             gap: 10px;
+            flex-wrap: wrap;
         }
 
         .modal-actions button {
@@ -305,7 +328,6 @@
     <main class="dashboard-calendar">
         <div id='calendar'></div>
         <div class="agenda-column">
-            <button type="button" id="btn-abrir-evento" class="agenda-create-btn">Crear nuevo evento</button>
             <div id='agenda'>
                 <div class="agenda-header">
                     <h3>Agenda del Mes</h3>
@@ -317,8 +339,6 @@
                 </div>
                 <div id="modal-evento" class="modal-overlay">
                     <div class="modal-panel">
-                        <h3>Crear evento</h3>
-                        <label>Tipo de evento</label>
                         <div class="tipo-evento-options">
                             <button type="button" class="tipo-option active" data-tipo="cumpleanos">Cumpleaños</button>
                             <button type="button" class="tipo-option" data-tipo="evento">Evento</button>
@@ -337,10 +357,63 @@
                             </div>
                         </div>
                         <div id="campos-hora-evento">
-                            <label for="evento-inicio">Hora inicial</label>
-                            <input id="evento-inicio" type="time">
-                            <label for="evento-fin">Hora final</label>
-                            <input id="evento-fin" type="time">
+                            <div class="hora-linea-grid">
+                                <div class="hora-campo-card">
+                                    <label for="evento-inicio">Hora inicial</label>
+                                    <div class="hora-select-wrap">
+                                        <button type="button" class="hora-select-icon-btn" data-target="evento-inicio" title="Elegir hora inicial" aria-label="Elegir hora inicial">
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                        </button>
+                                        <select id="evento-inicio"></select>
+                                    </div>
+                                </div>
+                                <div class="hora-campo-card">
+                                    <label for="evento-fin">Hora final</label>
+                                    <div class="hora-select-wrap">
+                                        <button type="button" class="hora-select-icon-btn" data-target="evento-fin" title="Elegir hora final" aria-label="Elegir hora final">
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                        </button>
+                                        <select id="evento-fin"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="campos-cumpleanos-estilo" style="display:none;">
+                            <div class="cumple-estilo-grid">
+                                <div>
+                                    <label for="evento-color">Color</label>
+                                    <div class="cumple-swatches" id="cumple-swatches">
+                                        <button type="button" class="cumple-swatch-btn" data-color="#bfefff" style="background:#bfefff;" title="Celeste"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#ec4899" style="background:#ec4899;" title="Rosa"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#8b5cf6" style="background:#8b5cf6;" title="Morado"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#3b82f6" style="background:#3b82f6;" title="Azul"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#10b981" style="background:#10b981;" title="Verde"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#f59e0b" style="background:#f59e0b;" title="Ámbar"></button>
+                                        <button type="button" class="cumple-swatch-btn" data-color="#ef4444" style="background:#ef4444;" title="Rojo"></button>
+                                    </div>
+                                    <div class="cumple-custom-row">
+                                        <input id="evento-color" type="color" value="#bfefff">
+                                        <span style="font-size:0.82rem;color:#ccc;">Otro color</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="evento-emoji">Emoji</label>
+                                    <div class="cumple-emojis" id="cumple-emojis">
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🎂">🎂</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🎉">🎉</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🥳">🥳</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🎈">🎈</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🎁">🎁</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🧁">🧁</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="🌟">🌟</button>
+                                        <button type="button" class="cumple-emoji-btn" data-emoji="💐">💐</button>
+                                    </div>
+                                    <div class="cumple-custom-row">
+                                        <input id="evento-emoji" type="text" maxlength="8" value="🎂" placeholder="🎂">
+                                        <span style="font-size:0.82rem;color:#ccc;">Otro emoji</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                         <div id="campo-asistentes">
                             <label for="evento-asistentes">Quiénes ingresarán</label>
@@ -563,6 +636,10 @@
                 if (!id || !/^\d{2}-\d{2}$/.test(monthDay)) return null;
                 if (tipo === 'aviso') return null;
 
+                var color = tipo === EVENTO_TIPO_CUMPLEANOS ? String(evt.color || '').trim() : '';
+                var emoji = tipo === EVENTO_TIPO_CUMPLEANOS ? String(evt.emoji || '').trim() : '';
+                if (color && !/^#[0-9a-fA-F]{3,8}$/.test(color)) color = '';
+
                 return {
                     id: id,
                     title: String(evt.title || '').trim(),
@@ -572,6 +649,8 @@
                     asistentes: String(evt.asistentes || '').trim(),
                     tipo: tipo,
                     descripcion: String(evt.descripcion || '').trim(),
+                    color: color,
+                    emoji: emoji,
                 };
             }
 
@@ -626,8 +705,10 @@
             function actualizarCamposTipoEvento(tipoEvento) {
                 var tipo = tipoEvento || getSelectedEventType();
                 var mostrarHoras = tipo === EVENTO_TIPO_EVENTO;
+                var mostrarCumpleEstilo = tipo === EVENTO_TIPO_CUMPLEANOS;
                 var mostrarAsistentes = false;
                 var camposHorasEl = document.getElementById('campos-hora-evento');
+                var camposCumpleEl = document.getElementById('campos-cumpleanos-estilo');
                 var campoAsistentesEl = document.getElementById('campo-asistentes');
                 var camposFechaEl = document.getElementById('campos-fecha-evento');
 
@@ -635,10 +716,70 @@
                 if (camposHorasEl) {
                     camposHorasEl.style.display = mostrarHoras ? 'block' : 'none';
                 }
+                if (camposCumpleEl) {
+                    camposCumpleEl.style.display = mostrarCumpleEstilo ? 'block' : 'none';
+                }
                 if (campoAsistentesEl) {
                     campoAsistentesEl.style.display = mostrarAsistentes ? 'block' : 'none';
                 }
                 if (camposFechaEl) camposFechaEl.style.display = 'block';
+            }
+
+            function poblarSelectHoras(selectEl) {
+                if (!selectEl) return;
+                var opciones = [''];
+                for (var h = 6; h < 24; h += 1) {
+                    var hh = String(h).padStart(2, '0');
+                    opciones.push(hh + ':00', hh + ':30');
+                }
+                for (var hEarly = 0; hEarly < 6; hEarly += 1) {
+                    var hhEarly = String(hEarly).padStart(2, '0');
+                    opciones.push(hhEarly + ':00', hhEarly + ':30');
+                }
+                selectEl.innerHTML = opciones.map(function(val) {
+                    if (!val) return '<option value="">Selecciona hora</option>';
+                    return '<option value="' + val + '">' + val + '</option>';
+                }).join('');
+            }
+
+            function setHoraSelectValue(selectEl, valor) {
+                if (!selectEl) return;
+                var limpio = String(valor || '').trim();
+                if (limpio && !Array.from(selectEl.options).some(function(o) { return o.value === limpio; })) {
+                    var extra = document.createElement('option');
+                    extra.value = limpio;
+                    extra.textContent = limpio;
+                    selectEl.appendChild(extra);
+                }
+                selectEl.value = limpio;
+            }
+
+            function getContrastTextColor(hexColor) {
+                var clean = String(hexColor || '').replace('#', '').trim();
+                if (clean.length === 3) {
+                    clean = clean.split('').map(function(c) { return c + c; }).join('');
+                }
+                if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#fff';
+                var r = parseInt(clean.slice(0, 2), 16);
+                var g = parseInt(clean.slice(2, 4), 16);
+                var b = parseInt(clean.slice(4, 6), 16);
+                var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                return luminance > 0.62 ? '#00283a' : '#ffffff';
+            }
+
+            function syncCumpleStyleControls(colorVal, emojiVal) {
+                var color = String(colorVal || '#bfefff').trim() || '#bfefff';
+                var emoji = String(emojiVal || '🎂').trim() || '🎂';
+                var colorInput = document.getElementById('evento-color');
+                var emojiInput = document.getElementById('evento-emoji');
+                if (colorInput) colorInput.value = color;
+                if (emojiInput) emojiInput.value = emoji;
+                document.querySelectorAll('.cumple-swatch-btn').forEach(function(btn) {
+                    btn.classList.toggle('active', String(btn.dataset.color || '').toLowerCase() === color.toLowerCase());
+                });
+                document.querySelectorAll('.cumple-emoji-btn').forEach(function(btn) {
+                    btn.classList.toggle('active', (btn.dataset.emoji || '') === emoji);
+                });
             }
 
             function obtenerListaAsistentes(valor) {
@@ -664,11 +805,12 @@
             function getDisplayEventTitle(evt) {
                 var title = String(evt.title || '').trim();
                 if (evt.tipo === EVENTO_TIPO_CUMPLEANOS) {
+                    var emoji = String(evt.emoji || '🎂').trim() || '🎂';
                     var partes = title.split(/\s+/).filter(Boolean);
                     if (partes.length >= 2) {
-                        return '🎂 ' + partes[0] + ' ' + partes[1];
+                        return emoji + ' ' + partes[0] + ' ' + partes[1];
                     }
-                    return title ? '🎂 ' + title : '🎂 Cumpleaños';
+                    return title ? emoji + ' ' + title : emoji + ' Cumpleaños';
                 }
                 return title || 'Evento';
             }
@@ -680,7 +822,14 @@
                 }[evt.tipo || EVENTO_TIPO_EVENTO] || 'Evento';
             }
 
-            function getTipoColor(tipo) {
+            function getTipoColor(tipo, customColor) {
+                if (tipo === 'cumpleanos' && customColor && /^#[0-9a-fA-F]{3,8}$/.test(customColor)) {
+                    return {
+                        background: customColor,
+                        border: customColor,
+                        text: getContrastTextColor(customColor),
+                    };
+                }
                 return {
                     festividad: { background: '#2e8b57', border: '#1f6f42', text: '#fff' },
                     cumpleanos: { background: '#bfefff', border: '#4db8ff', text: '#00283a' },
@@ -710,7 +859,7 @@
                     var isBirthday = evt.tipo === EVENTO_TIPO_CUMPLEANOS;
                     var tipo = isBirthday ? 'cumpleanos' : (evt.tipo || EVENTO_TIPO_EVENTO);
                     var monthDay = evt.monthDay || evt.date || '';
-                    var colors = getTipoColor(tipo);
+                    var colors = getTipoColor(tipo, isBirthday ? evt.color : '');
                     var fechaRender = getEventDateForYear(monthDay, year);
                     return {
                         id: evt.id,
@@ -722,10 +871,12 @@
                         borderColor: colors.border,
                         textColor: colors.text,
                         extendedProps: {
-                            asistentes: evt.asistantes || '',
+                            asistentes: evt.asistentes || '',
                             descripcion: evt.descripcion || '',
                             tipo: tipo,
                             monthDay: monthDay,
+                            color: isBirthday ? (evt.color || '') : '',
+                            emoji: isBirthday ? (evt.emoji || '') : '',
                             isCustomEvent: true,
                         }
                     };
@@ -745,11 +896,13 @@
                 document.getElementById('evento-titulo').value = '';
                 document.getElementById('evento-dia').value = '';
                 document.getElementById('evento-mes').value = '';
-                document.getElementById('evento-inicio').value = '';
-                document.getElementById('evento-fin').value = '';
+                setHoraSelectValue(document.getElementById('evento-inicio'), '');
+                setHoraSelectValue(document.getElementById('evento-fin'), '');
                 document.getElementById('evento-asistentes').value = '';
                 document.getElementById('btn-eliminar-evento').style.display = 'none';
-                document.querySelector('#modal-evento .modal-panel h3').innerText = 'Crear evento';
+                var modalTituloEl = document.querySelector('#modal-evento .modal-panel h3');
+                if (modalTituloEl) modalTituloEl.innerText = 'Crear evento';
+                syncCumpleStyleControls('#bfefff', '🎂');
                 var tipoDefault = EVENTO_TIPO_CUMPLEANOS;
                 actualizarCamposTipoEvento(tipoDefault);
             }
@@ -793,6 +946,12 @@
                 var monthDay = buildEventMonthDay(dia, mes);
                 var inicio = tipo === EVENTO_TIPO_CUMPLEANOS ? '' : document.getElementById('evento-inicio').value;
                 var fin = tipo === EVENTO_TIPO_CUMPLEANOS ? '' : document.getElementById('evento-fin').value;
+                var colorCumple = tipo === EVENTO_TIPO_CUMPLEANOS
+                    ? String(document.getElementById('evento-color')?.value || '#bfefff').trim()
+                    : '';
+                var emojiCumple = tipo === EVENTO_TIPO_CUMPLEANOS
+                    ? (String(document.getElementById('evento-emoji')?.value || '🎂').trim() || '🎂')
+                    : '';
                 var asistentes = '';
                 var eventos = cleanExpiredCustomEvents();
 
@@ -808,6 +967,8 @@
                             asistentes: asistentes,
                             tipo: tipo,
                             descripcion: 'Evento editado desde Agenda',
+                            color: colorCumple,
+                            emoji: emojiCumple,
                         };
                     });
                 } else {
@@ -820,6 +981,8 @@
                         asistentes: asistentes,
                         tipo: tipo,
                         descripcion: 'Evento creado desde Agenda',
+                        color: colorCumple,
+                        emoji: emojiCumple,
                     });
                 }
 
@@ -874,7 +1037,8 @@
                     html += eventosPersonalizados.map(function(evt) {
                             var tipo = evt.tipo || EVENTO_TIPO_EVENTO;
                             var tipoLabel = getTipoLabel(evt);
-                            var colors = getTipoColor(tipo === EVENTO_TIPO_CUMPLEANOS ? 'cumpleanos' : tipo);
+                            var isBirthday = tipo === EVENTO_TIPO_CUMPLEANOS;
+                            var colors = getTipoColor(isBirthday ? 'cumpleanos' : tipo, isBirthday ? evt.color : '');
                             var horario = evt.startTime && evt.endTime ? ' · ' + evt.startTime + ' - ' + evt.endTime : '';
                             var asistentesHtml = renderizarAsistentes(evt.asistentes);
                             var fechaEtiqueta = formatDayMonthLabel(evt.monthDay || evt.date || '');
@@ -930,10 +1094,12 @@
                 var fechaEdit = getDiaMesFromEventValue(evento.monthDay || evento.date || '');
                 document.getElementById('evento-dia').value = fechaEdit.dia;
                 document.getElementById('evento-mes').value = fechaEdit.mes;
-                document.getElementById('evento-inicio').value = evento.startTime || '';
-                document.getElementById('evento-fin').value = evento.endTime || '';
+                setHoraSelectValue(document.getElementById('evento-inicio'), evento.startTime || '');
+                setHoraSelectValue(document.getElementById('evento-fin'), evento.endTime || '');
                 document.getElementById('evento-asistentes').value = evento.asistentes || '';
-                document.querySelector('#modal-evento .modal-panel h3').innerText = 'Editar evento';
+                syncCumpleStyleControls(evento.color || '#bfefff', evento.emoji || '🎂');
+                var modalTituloEl = document.querySelector('#modal-evento .modal-panel h3');
+                if (modalTituloEl) modalTituloEl.innerText = 'Editar evento';
                 document.getElementById('btn-eliminar-evento').style.display = 'inline-block';
                 abrirModalEvento();
             }
@@ -1032,12 +1198,15 @@
                 headerToolbar: { 
                     left: 'prev,next', 
                     center: 'title', 
-                    right: 'today' 
+                    right: 'nuevoEvento' 
                 },
                 customButtons: {
-                    today: {
-                        text: 'Hoy',
-                        click: function() { calendar.today(); }
+                    nuevoEvento: {
+                        text: '+ Nuevo',
+                        click: function() {
+                            resetModalEvento();
+                            abrirModalEvento();
+                        }
                     }
                 },
                 events: [],
@@ -1082,13 +1251,48 @@
                 });
             }
 
+            poblarSelectHoras(document.getElementById('evento-inicio'));
+            poblarSelectHoras(document.getElementById('evento-fin'));
+            syncCumpleStyleControls('#bfefff', '🎂');
+
+            document.querySelectorAll('.hora-select-icon-btn').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    var target = document.getElementById(this.dataset.target);
+                    if (!target) return;
+                    target.focus();
+                    if (typeof target.showPicker === 'function') {
+                        try { target.showPicker(); } catch (_) {}
+                    }
+                });
+            });
+
+            document.querySelectorAll('.cumple-swatch-btn').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    syncCumpleStyleControls(this.dataset.color, document.getElementById('evento-emoji')?.value);
+                });
+            });
+
+            document.getElementById('evento-color')?.addEventListener('input', function() {
+                syncCumpleStyleControls(this.value, document.getElementById('evento-emoji')?.value);
+            });
+
+            document.querySelectorAll('.cumple-emoji-btn').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    syncCumpleStyleControls(document.getElementById('evento-color')?.value, this.dataset.emoji);
+                });
+            });
+
+            document.getElementById('evento-emoji')?.addEventListener('input', function() {
+                syncCumpleStyleControls(document.getElementById('evento-color')?.value, this.value);
+            });
+
             document.querySelectorAll('.tipo-option').forEach(function(button) {
                 button.addEventListener('click', function() {
                     actualizarCamposTipoEvento(this.getAttribute('data-tipo'));
                 });
             });
 
-            document.getElementById('btn-abrir-evento').addEventListener('click', function() {
+            document.getElementById('btn-abrir-evento')?.addEventListener('click', function() {
                 resetModalEvento();
                 abrirModalEvento();
             });

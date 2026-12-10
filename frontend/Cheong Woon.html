@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <script src="auth-fetch.js"></script>
     <meta charset="UTF-8">
@@ -10,46 +11,260 @@
     <link rel="icon" type="image/png" href="favicon.png">
     <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js'></script>
     <style>
-        .recruitment-limited .admin-only { display: none !important; }
+        .recruitment-limited .admin-only {
+            display: none !important;
+        }
 
-/* FILTROS*/
-        .filtros-container { display: grid; grid-template-columns: minmax(220px, 1.15fr) minmax(330px, 2fr) minmax(170px, 0.8fr) auto; gap: 18px; align-items: center; background: #1e1e1e; padding: 16px; border-radius: 12px; border: 1px solid #333; box-shadow: 0 4px 15px rgba(0,0,0,0.3); margin-bottom: 14px; }
-        .filtro-grupo { min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-        .filtro-grupo.filtro-fechas { min-width: 0; }
-        .filtro-grupo.filtro-fechas .filtro-input { flex: 1 1 0; width: auto; }
-        .filtro-grupo.filtro-busqueda #buscador { flex: 1 1 0; width: 100% !important; }
-        .filtro-grupo .filtro-input { min-width: 0; }
-        .acciones-container { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #1e1e1e; padding: 16px; border-radius: 12px; border: 1px solid #333; box-shadow: 0 4px 15px rgba(0,0,0,0.3); margin-bottom: 25px; }
-        .acciones-menu { position: relative; }
-        .acciones-menu > summary, .accion-principal, .accion-secundaria { list-style: none; background: #121212; border: 1px solid #444; color: #fff; padding: 10px 15px; border-radius: 8px; font-size: 0.95rem; cursor: pointer; font-family: inherit; }
-        .acciones-menu > summary::-webkit-details-marker { display: none; }
-        .acciones-menu > summary::after { content: " ▾"; }
-        .acciones-dropdown { display: none; position: absolute; top: 100%; left: 0; z-index: 20; min-width: 230px; padding: 8px; background: #1e1e1e; border: 1px solid #007bff; border-radius: 8px; box-shadow: 0 8px 18px rgba(0,0,0,0.35); }
-        .acciones-menu[open] .acciones-dropdown { display: grid; gap: 6px; }
-        .acciones-menu:hover .acciones-dropdown, .acciones-menu:focus-within .acciones-dropdown { display: grid; gap: 6px; }
-        .acciones-dropdown button { text-align: left; background: transparent; border: 0; color: #fff; padding: 9px 10px; border-radius: 5px; cursor: pointer; font: inherit; }
-        .acciones-dropdown button:hover, .acciones-dropdown a:hover { background: #2c2c2c; }
-        .acciones-dropdown a { display: block; color: #fff; padding: 9px 10px; border-radius: 5px; text-decoration: none; }
-        .seleccion-formatos { display: none; flex: 1 1 0; min-width: 0; align-items: center; gap: 12px; margin-left: 0; }
-        .modo-seleccion .seleccion-column { display: table-cell; }
-        .modo-seleccion .acciones-container { flex-wrap: nowrap; gap: 8px; }
-        .modo-seleccion #btn-generar-formato, .modo-seleccion #btn-cancelar-formato { white-space: nowrap; }
-        .seleccion-column { display: none; }
-        .seleccion-contador { flex: 1; min-width: 0; color: #fff; font-size: 1.15rem; font-weight: 700; text-align: center; white-space: nowrap; }
-        @media (max-width: 1100px) { .filtros-container { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-        @media (max-width: 650px) { .filtros-container { grid-template-columns: 1fr; } .filtro-grupo { width: 100%; } .acciones-container { align-items: stretch; flex-direction: column; } .acciones-menu > summary, .accion-principal, .accion-secundaria { width: 100%; text-align: center; box-sizing: border-box; } .acciones-menu { width: 100%; } .acciones-dropdown { right: 0; } .seleccion-formatos { flex-wrap: wrap; } .seleccion-contador { text-align: center; } }
-        .filtro-input { background: #121212; border: 1px solid #444; color: #fff; padding: 10px 15px; border-radius: 8px; font-size: 0.95rem; transition: all 0.3s ease; outline: none; }
-        .filtro-input:focus { border-color: #007bff; box-shadow: 0 0 8px rgba(0,123,255,0.3); }
-        .filtro-label { font-size: 0.85rem; margin-right: 8px; font-weight: bold; }
-        .btn-nombre { color: #ffffff; text-decoration: none; font-weight: 600; cursor: pointer; }
-        .btn-nombre:hover { text-decoration: underline; }
+        /* FILTROS*/
+        .filtros-container {
+            display: grid;
+            grid-template-columns: minmax(220px, 1.15fr) minmax(330px, 2fr) minmax(170px, 0.8fr) auto;
+            gap: 18px;
+            align-items: center;
+            background: #1e1e1e;
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            margin-bottom: 14px;
+        }
 
+        .filtro-grupo {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+        }
+
+        .filtro-grupo.filtro-fechas {
+            min-width: 0;
+        }
+
+        .filtro-grupo.filtro-fechas .filtro-input {
+            flex: 1 1 0;
+            width: auto;
+        }
+
+        .filtro-grupo.filtro-busqueda #buscador {
+            flex: 1 1 0;
+            width: 100% !important;
+        }
+
+        .filtro-grupo .filtro-input {
+            min-width: 0;
+        }
+
+        .acciones-container {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            background: #1e1e1e;
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            margin-bottom: 25px;
+        }
+
+        .acciones-menu {
+            position: relative;
+        }
+
+        .acciones-menu>summary,
+        .accion-principal,
+        .accion-secundaria {
+            list-style: none;
+            background: #121212;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            cursor: pointer;
+            font-family: inherit;
+        }
+
+        .acciones-menu>summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .acciones-menu>summary::after {
+            content: " ▾";
+        }
+
+        .acciones-dropdown {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            z-index: 20;
+            min-width: 230px;
+            padding: 8px;
+            background: #1e1e1e;
+            border: 1px solid #007bff;
+            border-radius: 8px;
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+        }
+
+        .acciones-menu[open] .acciones-dropdown {
+            display: grid;
+            gap: 6px;
+        }
+
+        .acciones-menu:hover .acciones-dropdown,
+        .acciones-menu:focus-within .acciones-dropdown {
+            display: grid;
+            gap: 6px;
+        }
+
+        .acciones-dropdown button {
+            text-align: left;
+            background: transparent;
+            border: 0;
+            color: #fff;
+            padding: 9px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font: inherit;
+        }
+
+        .acciones-dropdown button:hover,
+        .acciones-dropdown a:hover {
+            background: #2c2c2c;
+        }
+
+        .acciones-dropdown a {
+            display: block;
+            color: #fff;
+            padding: 9px 10px;
+            border-radius: 5px;
+            text-decoration: none;
+        }
+
+        .seleccion-formatos {
+            display: none;
+            flex: 1 1 0;
+            min-width: 0;
+            align-items: center;
+            gap: 12px;
+            margin-left: 0;
+        }
+
+        .modo-seleccion .seleccion-column {
+            display: table-cell;
+        }
+
+        .modo-seleccion .acciones-container {
+            flex-wrap: nowrap;
+            gap: 8px;
+        }
+
+        .modo-seleccion #btn-generar-formato,
+        .modo-seleccion #btn-cancelar-formato {
+            white-space: nowrap;
+        }
+
+        .seleccion-column {
+            display: none;
+        }
+
+        .seleccion-contador {
+            flex: 1;
+            min-width: 0;
+            color: #fff;
+            font-size: 1.15rem;
+            font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 1100px) {
+            .filtros-container {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 650px) {
+            .filtros-container {
+                grid-template-columns: 1fr;
+            }
+
+            .filtro-grupo {
+                width: 100%;
+            }
+
+            .acciones-container {
+                align-items: stretch;
+                flex-direction: column;
+            }
+
+            .acciones-menu>summary,
+            .accion-principal,
+            .accion-secundaria {
+                width: 100%;
+                text-align: center;
+                box-sizing: border-box;
+            }
+
+            .acciones-menu {
+                width: 100%;
+            }
+
+            .acciones-dropdown {
+                right: 0;
+            }
+
+            .seleccion-formatos {
+                flex-wrap: wrap;
+            }
+
+            .seleccion-contador {
+                text-align: center;
+            }
+        }
+
+        .filtro-input {
+            background: #121212;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            transition: all 0.3s ease;
+            outline: none;
+        }
+
+        .filtro-input:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 8px rgba(0, 123, 255, 0.3);
+        }
+
+        .filtro-label {
+            font-size: 0.85rem;
+            margin-right: 8px;
+            font-weight: bold;
+        }
+
+        .btn-nombre {
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-nombre:hover {
+            text-decoration: underline;
+        }
     </style>
 </head>
+
 <body>
     <header>
         <div class="branding">
-            <img src="https://lh3.googleusercontent.com/proxy/vBBsOcMFTiddXDoHaJBPaNiBJnJ9Xeohc6-T_ifx-YDkVsChrDNAsQiYxVFmEfPrhSxyMGdpJc3tdaonfxwSMRfcd6JMUfgW8ZyZQv_ZOzjFfXDIrM4xjMc" alt="Logo" class="logo">
+            <img src="https://lh3.googleusercontent.com/proxy/vBBsOcMFTiddXDoHaJBPaNiBJnJ9Xeohc6-T_ifx-YDkVsChrDNAsQiYxVFmEfPrhSxyMGdpJc3tdaonfxwSMRfcd6JMUfgW8ZyZQv_ZOzjFfXDIrM4xjMc"
+                alt="Logo" class="logo">
             <h1 style="font-size: 1rem; margin: 0;">CW CONNECT</h1>
         </div>
         <nav class="nav-links">
@@ -66,7 +281,8 @@
     <main style="padding: 20px;">
         <div class="filtros-container">
             <div class="filtro-grupo filtro-busqueda">
-                <input type="text" id="buscador" class="filtro-input" placeholder="🔍 Buscar por nombre o # empleado...">
+                <input type="text" id="buscador" class="filtro-input"
+                    placeholder="🔍 Buscar por nombre o # empleado...">
             </div>
             <div class="filtro-grupo filtro-fechas">
                 <span class="filtro-label">DE:</span>
@@ -82,7 +298,8 @@
                     <option value="INACTIVOS">Inactivos</option>
                 </select>
             </div>
-            <button id="btn-limpiar-filtros" type="button" class="filtro-input" style="width: auto; cursor: pointer;">Limpiar filtros</button>
+            <button id="btn-limpiar-filtros" type="button" class="filtro-input"
+                style="width: auto; cursor: pointer;">Limpiar filtros</button>
         </div>
         <div class="acciones-container">
             <details class="acciones-menu" id="menu-formatos-automatizados">
@@ -97,9 +314,12 @@
             <details class="acciones-menu admin-only">
                 <summary>Formatos para Imprimir</summary>
                 <div class="acciones-dropdown">
-                    <a href="https://drive.google.com/file/d/1IMw93o8y56e423HZoKVJNnE5z5b26e5A/view?usp=sharing" target="_blank" rel="noopener noreferrer">Suspensión</a>
-                    <a href="https://drive.google.com/file/d/1MjIXgFLUJAO25hNfZb0IzTFwIW4YLvU5/view?usp=sharing" target="_blank" rel="noopener noreferrer">Entrada/Salida</a>
-                    <a href="https://drive.google.com/file/d/1gWuv28J-7WjbfsaOdUMSIb0Mbb6KHRqO/view?usp=sharing" target="_blank" rel="noopener noreferrer">Indisciplina</a>
+                    <a href="https://drive.google.com/file/d/1IMw93o8y56e423HZoKVJNnE5z5b26e5A/view?usp=sharing"
+                        target="_blank" rel="noopener noreferrer">Suspensión</a>
+                    <a href="https://drive.google.com/file/d/1MjIXgFLUJAO25hNfZb0IzTFwIW4YLvU5/view?usp=sharing"
+                        target="_blank" rel="noopener noreferrer">Entrada/Salida</a>
+                    <a href="https://drive.google.com/file/d/1gWuv28J-7WjbfsaOdUMSIb0Mbb6KHRqO/view?usp=sharing"
+                        target="_blank" rel="noopener noreferrer">Indisciplina</a>
                 </div>
             </details>
             <details class="acciones-menu">
@@ -123,7 +343,7 @@
                 <button id="btn-cancelar-formato" type="button" class="accion-secundaria">Cancelar</button>
             </div>
         </div>
-        
+
         <table style="width: 100%; border-collapse: collapse; background: #1e1e1e; border-radius: 8px;">
             <thead>
                 <tr style="border-bottom: 2px solid #444;">
@@ -142,12 +362,16 @@
                 </tr>
             </tbody>
         </table>
-        <div id="paginacion-empleados" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:14px; padding:12px 16px; background:#1e1e1e; border:1px solid #333; border-radius:10px;">
+        <div id="paginacion-empleados"
+            style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:14px; padding:12px 16px; background:#1e1e1e; border:1px solid #333; border-radius:10px;">
             <span id="paginacion-info" style="font-size:0.9rem; color:#cbd5e1;"></span>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <button id="btn-pagina-anterior" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">◀ Anterior</button>
-                <button id="btn-pagina-siguiente" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">Siguiente ▶</button>
-                <button id="btn-pagina-todos" type="button" class="filtro-input" style="width:auto; cursor:pointer; padding:7px 12px;">Ver todos</button>
+                <button id="btn-pagina-anterior" type="button" class="filtro-input"
+                    style="width:auto; cursor:pointer; padding:7px 12px;">◀ Anterior</button>
+                <button id="btn-pagina-siguiente" type="button" class="filtro-input"
+                    style="width:auto; cursor:pointer; padding:7px 12px;">Siguiente ▶</button>
+                <button id="btn-pagina-todos" type="button" class="filtro-input"
+                    style="width:auto; cursor:pointer; padding:7px 12px;">Ver todos</button>
             </div>
         </div>
     </main>
@@ -272,7 +496,7 @@
                 statusFilter = String(state.estatus || 'TODOS').toUpperCase();
                 searchQuery = String(state.search || '').trim().toLowerCase();
                 selectedRegistroIds = new Set((state.selectedIds || []).filter(Boolean));
-            } catch (_) {}
+            } catch (_) { }
         }
 
         function clearFilters() {
@@ -751,7 +975,7 @@
 
         if (buscador) {
             let searchDebounceTimer = null;
-            buscador.addEventListener('input', function() {
+            buscador.addEventListener('input', function () {
                 clearTimeout(searchDebounceTimer);
                 searchDebounceTimer = setTimeout(() => {
                     actualizarFiltrosDesdeUI();
@@ -875,4 +1099,5 @@
     </script>
 
 </body>
+
 </html>

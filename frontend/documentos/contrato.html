@@ -326,20 +326,10 @@
     </div>
 
     <script src="../data-manager.js"></script>
+    <script src="formato-loader.js"></script>
 <script>
-        const currentHost = window.location.hostname;
-        const PORT = '8001';
-        const API_URL = `http://${currentHost}:${PORT}`;
-        const API_BASES = ['', API_URL, `http://localhost:${PORT}`];
-
         const urlParams = new URLSearchParams(window.location.search);
         const idEmpleado = urlParams.get('id') || urlParams.get('registro_id') || localStorage.getItem('ultimoRegistroId') || '';
-
-        function buildEmpleadoEndpoint(idValue) {
-            const encodedId = encodeURIComponent(idValue);
-            const bases = API_BASES.map((baseUrl) => `${baseUrl}/obtener-empleado/${encodedId}`);
-            return bases.filter((value, index, arr) => arr.indexOf(value) === index);
-        }
 
         function tieneDatosCompletos(data) {
             if (!data || typeof data !== 'object') return false;
@@ -356,7 +346,11 @@
                     const gafeteRaw = localStorage.getItem('gafeteData');
                     if (!gafeteRaw) return null;
                     const parsed = JSON.parse(gafeteRaw);
-                    return parsed && typeof parsed === 'object' ? parsed : null;
+                    if (!parsed || typeof parsed !== 'object') return null;
+                    if (idEmpleado && parsed.registro_id && String(parsed.registro_id) !== String(idEmpleado)) {
+                        return null;
+                    }
+                    return parsed;
                 } catch (_) {
                     return null;
                 }
@@ -566,39 +560,18 @@
 
         async function cargarEmpleadoContrato() {
             const cached = getEmployeeRecordFromCache();
-            if (cached) {
-                aplicarDatosContrato(cached);
-            }
-
-            if (!idEmpleado) {
-                return;
-            }
-
             const needsBackend = !cached || getMissingRequiredFields(cached).length > 0;
             if (!needsBackend) {
+                if (cached) aplicarDatosContrato(cached);
+                document.documentElement.dataset.formatoListo = '1';
                 return;
             }
 
-            const endpoints = buildEmpleadoEndpoint(idEmpleado);
-            let ultimoError = null;
-
-            for (const endpoint of endpoints) {
-                try {
-                    const response = await fetch(endpoint);
-                    if (!response.ok) {
-                        ultimoError = new Error(`HTTP ${response.status}`);
-                        continue;
-                    }
-
-                    const data = await response.json();
-                    aplicarDatosContrato({ ...(cached || {}), ...data });
-                    return;
-                } catch (error) {
-                    ultimoError = error;
-                }
-            }
-
-            console.warn('No se pudo cargar el empleado para el contrato:', ultimoError);
+            await window.FormatoLoader.cargarEmpleadoFormato({
+                idEmpleado,
+                cached,
+                onData: aplicarDatosContrato,
+            });
         }
 
         const btnDescargar = document.getElementById('btn-descargar-contrato');

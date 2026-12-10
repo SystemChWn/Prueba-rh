@@ -163,6 +163,7 @@
 
             const promesa = new Promise((resolve, reject) => {
                 let esperaFinalizada = false;
+                let estiloInyectado = false;
                 const timeout = window.setTimeout(
                     () => {
                         esperaFinalizada = true;
@@ -171,54 +172,84 @@
                     20000,
                 );
 
-                frame.addEventListener('load', () => {
+                function actualizarAlturaFrame(contenido) {
+                    if (!contenido || !contenido.documentElement) return;
+                    const paginas = Math.max(1, contenido.querySelectorAll('.page').length);
+                    const alto = contenido.documentElement.scrollHeight;
+                    if (alto > 0) frame.style.height = `${alto}px`;
+                    frame.style.setProperty('--print-height', `${paginas * 11}in`);
+                }
+
+                function prepararContenido(contenido) {
+                    if (!contenido || !contenido.head || estiloInyectado) return false;
+                    estiloInyectado = true;
+                    const estilo = contenido.createElement('style');
+                    estilo.textContent = `
+                        .controls{display:none!important}
+                        @media screen {
+                            html,body {
+                                background:#fff!important;
+                                margin:0!important;
+                                padding:0!important;
+                                display:block!important;
+                                overflow-x:hidden!important;
+                            }
+                            .page {
+                                box-shadow:none!important;
+                                margin:0 auto 16px!important;
+                            }
+                        }
+                    `;
+                    contenido.head.append(estilo);
+                    const linkRegresar = contenido.getElementById('btn-regresar');
+                    if (linkRegresar) linkRegresar.href = urlRetorno;
+                    return true;
+                }
+
+                function esperarDatos() {
+                    if (esperaFinalizada) return;
                     try {
                         const contenido = frame.contentDocument;
-                        if (!contenido) throw new Error('No se pudo leer el documento generado.');
-
-                        const estilo = contenido.createElement('style');
-                        estilo.textContent = `
-                            .controls{display:none!important}
-                            @media screen {
-                                html,body {
-                                    background:#fff!important;
-                                    margin:0!important;
-                                    padding:0!important;
-                                    display:block!important;
-                                    overflow-x:hidden!important;
-                                }
-                                .page {
-                                    box-shadow:none!important;
-                                    margin:0 auto 16px!important;
-                                }
-                            }
-                        `;
-                        contenido.head.append(estilo);
-                        const linkRegresar = contenido.getElementById('btn-regresar');
-                        if (linkRegresar) linkRegresar.href = urlRetorno;
-
-                        const esperarDatos = () => {
-                            if (esperaFinalizada) return;
+                        if (contenido && contenido.readyState !== 'loading') {
+                            prepararContenido(contenido);
+                            const listo = contenido.documentElement?.dataset?.formatoListo === '1';
+                            const errorFormato = contenido.documentElement?.dataset?.formatoError;
                             const nombre = contenido.getElementById('lbl-nombre')?.textContent.trim();
-                            if (nombre && !/^_+$/.test(nombre)) {
-                                const paginas = Math.max(1, contenido.querySelectorAll('.page').length);
-                                frame.style.height = `${contenido.documentElement.scrollHeight}px`;
-                                frame.style.setProperty('--print-height', `${paginas * 11}in`);
+                            if (errorFormato && (!nombre || /^_+$/.test(nombre))) {
+                                esperaFinalizada = true;
+                                window.clearTimeout(timeout);
+                                reject(new Error(errorFormato));
+                                return;
+                            }
+                            if (listo || (nombre && !/^_+$/.test(nombre))) {
+                                actualizarAlturaFrame(contenido);
                                 esperaFinalizada = true;
                                 window.clearTimeout(timeout);
                                 resolve();
                                 return;
                             }
-                            window.setTimeout(esperarDatos, 150);
-                        };
-                        esperarDatos();
+                        }
                     } catch (error) {
+                        esperaFinalizada = true;
                         window.clearTimeout(timeout);
                         reject(error);
+                        return;
+                    }
+                    window.setTimeout(esperarDatos, 120);
+                }
+
+                frame.addEventListener('load', () => {
+                    try {
+                        const contenido = frame.contentDocument;
+                        prepararContenido(contenido);
+                        actualizarAlturaFrame(contenido);
+                    } catch (_) {
+                        // manejado en esperarDatos
                     }
                 }, { once: true });
 
                 frame.src = `${formato.pagina}?registro_id=${encodeURIComponent(registroId)}`;
+                esperarDatos();
             });
             promesasCarga.push(promesa);
         }

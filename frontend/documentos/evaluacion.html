@@ -379,32 +379,13 @@
 
 
     <script src="../data-manager.js"></script>
+    <script src="formato-loader.js"></script>
     <script>
-        const currentHost = window.location.hostname;
-        const PORT = '8001';
-        const API_URL = `http://${currentHost}:${PORT}`;
-        const API_BASES = ['', API_URL, `http://localhost:${PORT}`];
         const urlParams = new URLSearchParams(window.location.search);
         const idEmpleado = urlParams.get('id') || urlParams.get('registro_id') || localStorage.getItem('ultimoRegistroId') || '';
 
-        function buildEmpleadoEndpoint(idValue) {
-            const encodedId = encodeURIComponent(idValue);
-            const bases = API_BASES.map((baseUrl) => `${baseUrl}/obtener-empleado/${encodedId}`);
-            return bases.filter((value, index, arr) => arr.indexOf(value) === index);
-        }
-
         function getEmployeeRecordFromCache() {
-            try {
-                const manager = window.DataManager;
-                if (manager && typeof manager.getEmpleados === 'function') {
-                    const empleados = manager.getEmpleados() || [];
-                    return empleados.find((item) => String(item.registro_id || '') === String(idEmpleado))
-                        || empleados.find((item) => String(item.curp || '').toUpperCase() === String(idEmpleado).toUpperCase())
-                        || null;
-                }
-            } catch (_) {
-                return null;
-            }
+            return window.FormatoLoader ? window.FormatoLoader.getCacheRecord(idEmpleado) : null;
         }
 
         const btnRegresar = document.getElementById('btn-regresar');
@@ -454,21 +435,11 @@
 
         async function cargarEmpleadoCarta() {
             const cached = getEmployeeRecordFromCache();
-            if (cached) aplicarDatosCarta(cached);
-            if (!idEmpleado) return;
-
-            const endpoints = buildEmpleadoEndpoint(idEmpleado);
-
-            for (const endpoint of endpoints) {
-                try {
-                    const response = await fetch(endpoint);
-                    if (!response.ok) continue;
-
-                    const data = await response.json();
-                    aplicarDatosCarta({ ...(cached || {}), ...data });
-                    return;
-                } catch (_) { }
-            }
+            await window.FormatoLoader.cargarEmpleadoFormato({
+                idEmpleado,
+                cached,
+                onData: aplicarDatosCarta,
+            });
         }
 
         const btnDescargar = document.getElementById('btn-descargar-contrato');

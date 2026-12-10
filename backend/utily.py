@@ -2106,18 +2106,26 @@ def obtener_columnas(cur, tabla):
 
 
 def obtener_empleado_dict(cur, registro_id):
-    cur.execute("ALTER TABLE registro ADD COLUMN IF NOT EXISTS procedencia VARCHAR(150)")
-    asegurar_columna_nombre_completo(cur)
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS chatbot_credenciales (
-            registro_id INTEGER PRIMARY KEY REFERENCES registro(id) ON DELETE CASCADE,
-            contrasena TEXT NOT NULL,
-            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
     cols_registro = obtener_columnas(cur, 'registro')
+    if 'procedencia' not in cols_registro:
+        cur.execute("ALTER TABLE registro ADD COLUMN IF NOT EXISTS procedencia VARCHAR(150)")
+        cols_registro = obtener_columnas(cur, 'registro')
+    if 'nombre_completo' not in cols_registro or 'numero_temporal' not in cols_registro:
+        asegurar_columna_nombre_completo(cur)
+        cols_registro = obtener_columnas(cur, 'registro')
+
+    cur.execute("SELECT to_regclass('public.chatbot_credenciales')")
+    reg_chatbot = cur.fetchone()
+    if not reg_chatbot or not reg_chatbot[0]:
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chatbot_credenciales (
+                registro_id INTEGER PRIMARY KEY REFERENCES registro(id) ON DELETE CASCADE,
+                contrasena TEXT NOT NULL,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
 
     fecha_col = None
     for candidato in ('fecha_ingreso', 'fecha_registro', 'created_at', 'fecha_alta'):
@@ -2183,7 +2191,7 @@ def obtener_empleado_dict(cur, registro_id):
     return {
         'registro_id': row[0],
         'nombre_completo': row[1],
-        'fecha_nacimiento': row[2].strftime('%Y-%m-%d') if row[2] else None,
+        'fecha_nacimiento': row[2].strftime('%Y-%m-%d') if hasattr(row[2], 'strftime') else (str(row[2]) if row[2] else None),
         'edad': row[3],
         'genero': row[4],
         'estado_civil': row[5],
@@ -2206,7 +2214,7 @@ def obtener_empleado_dict(cur, registro_id):
         'telefono_emergencia': row[22],
         'firma_archivo': row[23],
         'fotografia_base64': row[24],
-        'fecha_ingreso': row[25].strftime('%Y-%m-%d') if row[25] else None,
+        'fecha_ingreso': row[25].strftime('%Y-%m-%d') if hasattr(row[25], 'strftime') else (str(row[25]) if row[25] else None),
         'empresa': row[26],
         'no_empleado': row[27],
         'personal': row[28],
@@ -3705,10 +3713,14 @@ def asegurar_tabla_eventos_compartidos(cur):
             asistentes TEXT,
             tipo VARCHAR(20) NOT NULL DEFAULT 'evento',
             descripcion TEXT,
+            color VARCHAR(20),
+            emoji VARCHAR(16),
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
+    cur.execute("ALTER TABLE agenda_eventos_compartidos ADD COLUMN IF NOT EXISTS color VARCHAR(20)")
+    cur.execute("ALTER TABLE agenda_eventos_compartidos ADD COLUMN IF NOT EXISTS emoji VARCHAR(16)")
 
 
 def normalizar_evento_compartido(payload):
@@ -3720,6 +3732,8 @@ def normalizar_evento_compartido(payload):
     asistentes = str((payload or {}).get('asistentes') or '').strip()
     tipo = str((payload or {}).get('tipo') or 'evento').strip().lower() or 'evento'
     descripcion = str((payload or {}).get('descripcion') or '').strip()
+    color = str((payload or {}).get('color') or '').strip()[:20]
+    emoji = str((payload or {}).get('emoji') or '').strip()[:16]
 
     if not evento_id:
         raise ValueError('El id del evento es obligatorio.')
@@ -3735,6 +3749,12 @@ def normalizar_evento_compartido(payload):
     if tipo not in {'cumpleanos', 'evento', 'aviso'}:
         tipo = 'evento'
 
+    if tipo != 'cumpleanos':
+        color = ''
+        emoji = ''
+    elif color and not re.match(r'^#[0-9a-fA-F]{3,8}$', color):
+        color = ''
+
     return {
         'id': evento_id,
         'title': title,
@@ -3744,6 +3764,8 @@ def normalizar_evento_compartido(payload):
         'asistentes': asistentes,
         'tipo': tipo,
         'descripcion': descripcion,
+        'color': color,
+        'emoji': emoji,
     }
 
 
@@ -3751,7 +3773,7 @@ def listar_eventos_compartidos(cur):
     asegurar_tabla_eventos_compartidos(cur)
     cur.execute(
         """
-        SELECT id, title, month_day, start_time, end_time, asistentes, tipo, descripcion
+        SELECT id, title, month_day, start_time, end_time, asistentes, tipo, descripcion, color, emoji
         FROM agenda_eventos_compartidos
         ORDER BY month_day ASC, COALESCE(start_time, ''), id ASC
         """
@@ -3767,6 +3789,8 @@ def listar_eventos_compartidos(cur):
             'asistentes': row[5] or '',
             'tipo': row[6] or 'evento',
             'descripcion': row[7] or '',
+            'color': (row[8] or '') if (row[6] or 'evento') == 'cumpleanos' else '',
+            'emoji': (row[9] or '') if (row[6] or 'evento') == 'cumpleanos' else '',
         }
         for row in rows
     ]
@@ -3806,8 +3830,8 @@ def guardar_eventos_compartidos():
                     cur.execute(
                         """
                         INSERT INTO agenda_eventos_compartidos
-                        (id, title, month_day, start_time, end_time, asistentes, tipo, descripcion, updated_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                        (id, title, month_day, start_time, end_time, asistentes, tipo, descripcion, color, emoji, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                         """,
                         (
                             evt['id'],
@@ -3818,6 +3842,8 @@ def guardar_eventos_compartidos():
                             evt['asistentes'],
                             evt['tipo'],
                             evt['descripcion'],
+                            evt['color'],
+                            evt['emoji'],
                         ),
                     )
                 conn.commit()
