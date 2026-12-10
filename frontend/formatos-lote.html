@@ -23,9 +23,11 @@
             flex-wrap: wrap;
             align-items: center;
             gap: 15px;
-            margin: 0 0 12px;
-            padding: 0 24px;
-            background: transparent;
+            margin: 0 0 20px;
+            padding: 12px 24px;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
         }
 
         .toolbar button,
@@ -33,7 +35,7 @@
             padding: 8px 16px;
             border: 0;
             border-radius: 6px;
-            background: #64748b;
+            background: #2563eb;
             color: #fff;
             cursor: pointer;
             font-weight: 600;
@@ -43,7 +45,7 @@
 
         .toolbar button:hover,
         .toolbar a:hover {
-            background: #475569;
+            background: #1d4ed8;
         }
 
         .toolbar button:disabled {
@@ -186,16 +188,16 @@
                         .controls{display:none!important}
                         @media screen {
                             html,body {
-                                background:#e2e8f0!important;
+                                background:#f1f5f9!important;
                                 margin:0!important;
                                 padding:0!important;
                                 display:block!important;
                                 overflow-x:hidden!important;
                             }
                             .page {
-                                background:transparent!important;
-                                box-shadow:none!important;
-                                margin:0 auto 16px!important;
+                                background:#fff!important;
+                                box-shadow:0 4px 6px rgba(0,0,0,.1)!important;
+                                margin:10mm auto!important;
                             }
                         }
                     `;
