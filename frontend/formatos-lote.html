@@ -33,7 +33,7 @@
             padding: 8px 16px;
             border: 0;
             border-radius: 6px;
-            background: #2563eb;
+            background: #64748b;
             color: #fff;
             cursor: pointer;
             font-weight: 600;
@@ -43,7 +43,7 @@
 
         .toolbar button:hover,
         .toolbar a:hover {
-            background: #1d4ed8;
+            background: #475569;
         }
 
         .toolbar button:disabled {
@@ -76,7 +76,7 @@
             display: block;
             width: 100%;
             border: 0;
-            background: #fff;
+            background: transparent;
             box-shadow: none;
         }
 
@@ -161,7 +161,7 @@
 
             const promesa = new Promise((resolve, reject) => {
                 let esperaFinalizada = false;
-                let estiloInyectado = false;
+                let contenidoPreparado = null;
                 const timeout = window.setTimeout(
                     () => {
                         esperaFinalizada = true;
@@ -179,20 +179,21 @@
                 }
 
                 function prepararContenido(contenido) {
-                    if (!contenido || !contenido.head || estiloInyectado) return false;
-                    estiloInyectado = true;
+                    if (!contenido || !contenido.head || contenido === contenidoPreparado) return false;
+                    contenidoPreparado = contenido;
                     const estilo = contenido.createElement('style');
                     estilo.textContent = `
                         .controls{display:none!important}
                         @media screen {
                             html,body {
-                                background:#fff!important;
+                                background:#e2e8f0!important;
                                 margin:0!important;
                                 padding:0!important;
                                 display:block!important;
                                 overflow-x:hidden!important;
                             }
                             .page {
+                                background:transparent!important;
                                 box-shadow:none!important;
                                 margin:0 auto 16px!important;
                             }
