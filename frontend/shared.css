@@ -145,6 +145,24 @@ header {
 .btn-secondary:hover {
     background: #555;
 }
+
+input[type="checkbox"] {
+    transform: scale(1.15);
+    transform-origin: center;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+input[type="date"] {
+    color-scheme: dark;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: brightness(0) invert(1);
+    opacity: 1;
+    cursor: pointer;
+}
+
 .recruitment-limited .nav-links a[href="iniciorh.html"],
 .recruitment-limited .nav-links a[href="Ingreso.html"] {
     display: none !important;

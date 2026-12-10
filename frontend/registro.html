@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="date-picker.js" defer></script>
     <title>CW Connect</title>
     <link rel="icon" type="image/png" href="favicon.png">
     <style>
@@ -105,6 +106,9 @@
         }
 
         input:focus { border-color: #007bff !important; outline: none; }
+        input[type="date"] { color-scheme: dark; }
+        input[type="date"]::-webkit-calendar-picker-indicator { filter: brightness(0) invert(1); opacity: 1; cursor: pointer; }
+        input[type="checkbox"] { transform: scale(1.15); transform-origin: center; accent-color: #007bff; cursor: pointer; }
 
         /* Aviso de privacidad */
         .aviso-container { 
@@ -191,8 +195,7 @@
                 <div class="row">
                     <div class="col">
                         <label>Fecha Nacimiento</label>
-                        <input type="date" id="fecha_nac" name="fecha_nac" required 
-                            onchange="calcularEdad()" onclick="if(this.showPicker) try{this.showPicker()}catch(e){}">
+                        <input type="date" id="fecha_nac" name="fecha_nac" required onchange="calcularEdad()">
                     </div>
                     <!-- Edad Automatica -->
                     <div class="col">

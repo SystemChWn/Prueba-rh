@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
     <script src="auth-fetch.js"></script>
+    <script src="date-picker.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script src="access-control.js?v=20261110-restore-button"></script>
@@ -592,6 +593,16 @@
             color-scheme: dark;
         }
 
+        input[type="date"].editable-control {
+            color-scheme: dark;
+        }
+
+        input[type="date"].editable-control::-webkit-calendar-picker-indicator {
+            filter: brightness(0) invert(1);
+            opacity: 1;
+            cursor: pointer;
+        }
+
         .incidencia-modal input[type="date"]::-webkit-calendar-picker-indicator,
         .incidencia-modal input[type="time"]::-webkit-calendar-picker-indicator {
             filter: brightness(0) invert(1);
@@ -658,6 +669,12 @@
             width: 17px;
             height: 17px;
             accent-color: var(--azul);
+        }
+
+        input[type="checkbox"] {
+            transform: scale(1.15);
+            transform-origin: center;
+            cursor: pointer;
         }
 
         .calendar-day.suspended {

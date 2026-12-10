@@ -61,6 +61,15 @@
         
         .fc { color: #fff; }
         .fc .fc-toolbar-title { text-transform: uppercase !important; }
+        #calendar .fc-daygrid-event,
+        #calendar .fc-daygrid-event .fc-event-main,
+        #calendar .fc-daygrid-event .fc-event-title {
+            white-space: normal;
+        }
+        #calendar .fc-daygrid-event .fc-event-title {
+            overflow-wrap: anywhere;
+            line-height: 1.2;
+        }
         
         #agenda { display: flex; flex-direction: column; }
 

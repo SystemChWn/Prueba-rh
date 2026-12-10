@@ -23,11 +23,9 @@
             flex-wrap: wrap;
             align-items: center;
             gap: 15px;
-            margin: 0 0 20px;
-            padding: 12px 24px;
-            border-radius: 8px;
-            background: #fff;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            margin: 0 0 12px;
+            padding: 0 24px;
+            background: transparent;
         }
 
         .toolbar button,
@@ -201,6 +199,9 @@
                         }
                     `;
                     contenido.head.append(estilo);
+                    contenido.querySelectorAll('.controls').forEach((control) => {
+                        control.style.setProperty('display', 'none', 'important');
+                    });
                     const linkRegresar = contenido.getElementById('btn-regresar');
                     if (linkRegresar) linkRegresar.href = urlRetorno;
                     return true;
