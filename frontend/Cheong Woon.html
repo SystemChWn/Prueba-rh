@@ -18,7 +18,7 @@
         /* FILTROS*/
         .filtros-container {
             display: grid;
-            grid-template-columns: minmax(220px, 1.15fr) minmax(330px, 2fr) minmax(170px, 0.8fr) auto;
+            grid-template-columns: minmax(180px, 1.2fr) minmax(280px, 2fr) repeat(3, minmax(130px, 0.8fr)) auto;
             gap: 18px;
             align-items: center;
             background: #1e1e1e;
@@ -49,6 +49,36 @@
         .filtro-grupo.filtro-busqueda #buscador {
             flex: 1 1 0;
             width: 100% !important;
+            padding-right: 38px;
+        }
+
+        .filtro-grupo.filtro-busqueda {
+            position: relative;
+        }
+
+        .busqueda-limpiar {
+            position: absolute;
+            right: 8px;
+            display: grid;
+            place-items: center;
+            width: 28px;
+            height: 28px;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: #cbd5e1;
+            font-size: 1.35rem;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        .busqueda-limpiar:hover {
+            background: #2c2c2c;
+            color: #fff;
+        }
+
+        .busqueda-limpiar[hidden] {
+            display: none;
         }
 
         .filtro-grupo .filtro-input {
@@ -283,6 +313,8 @@
             <div class="filtro-grupo filtro-busqueda">
                 <input type="text" id="buscador" class="filtro-input"
                     placeholder="🔍 Buscar por nombre o # empleado...">
+                <button id="btn-limpiar-busqueda" class="busqueda-limpiar" type="button"
+                    aria-label="Borrar búsqueda" title="Borrar búsqueda" hidden>×</button>
             </div>
             <div class="filtro-grupo filtro-fechas">
                 <span class="filtro-label">DE:</span>
@@ -298,6 +330,18 @@
                     <option value="INACTIVOS">Inactivos</option>
                 </select>
             </div>
+            <div class="filtro-grupo">
+                <label class="filtro-label" for="filtro-area">Área:</label>
+                <select id="filtro-area" class="filtro-input" style="width: 100%; cursor: pointer;">
+                    <option value="">Todas las áreas</option>
+                </select>
+            </div>
+            <div class="filtro-grupo">
+                <label class="filtro-label" for="filtro-turno">Turno:</label>
+                <select id="filtro-turno" class="filtro-input" style="width: 100%; cursor: pointer;">
+                    <option value="">Todos los turnos</option>
+                </select>
+            </div>
             <button id="btn-limpiar-filtros" type="button" class="filtro-input"
                 style="width: auto; cursor: pointer;">Limpiar filtros</button>
         </div>
@@ -309,17 +353,6 @@
                     <button type="button" class="admin-only" data-formato="cartacom">Carta Compromiso</button>
                     <button type="button" class="admin-only" data-formato="cartaimss">Carta Patronal IMSS</button>
                     <button type="button" data-formato="contrato">Contrato Laboral</button>
-                </div>
-            </details>
-            <details class="acciones-menu admin-only">
-                <summary>Formatos para Imprimir</summary>
-                <div class="acciones-dropdown">
-                    <a href="https://drive.google.com/file/d/1IMw93o8y56e423HZoKVJNnE5z5b26e5A/view?usp=sharing"
-                        target="_blank" rel="noopener noreferrer">Suspensión</a>
-                    <a href="https://drive.google.com/file/d/1MjIXgFLUJAO25hNfZb0IzTFwIW4YLvU5/view?usp=sharing"
-                        target="_blank" rel="noopener noreferrer">Entrada/Salida</a>
-                    <a href="https://drive.google.com/file/d/1gWuv28J-7WjbfsaOdUMSIb0Mbb6KHRqO/view?usp=sharing"
-                        target="_blank" rel="noopener noreferrer">Indisciplina</a>
                 </div>
             </details>
             <details class="acciones-menu">
@@ -387,7 +420,10 @@
 
         const cuerpo = document.getElementById('cuerpo-tabla-empleados');
         const buscador = document.getElementById('buscador');
+        const btnLimpiarBusqueda = document.getElementById('btn-limpiar-busqueda');
         const filterEstatus = document.getElementById('filter-estatus');
+        const filtroArea = document.getElementById('filtro-area');
+        const filtroTurno = document.getElementById('filtro-turno');
         const fechaDesdeInput = document.getElementById('filtro-fecha-desde');
         const fechaHastaInput = document.getElementById('filtro-fecha-hasta');
         const btnLimpiarFiltros = document.getElementById('btn-limpiar-filtros');
@@ -411,6 +447,8 @@
         let empleadosCache = [];
         let statusFilter = 'TODOS';
         let searchQuery = '';
+        let areaFilter = '';
+        let turnoFilter = '';
         let selectedRegistroIds = new Set();
         let selectedFormat = '';
         let currentPage = 1;
@@ -479,6 +517,8 @@
                 fechaHasta: fechaHastaInput ? fechaHastaInput.value : '',
                 estatus: filterEstatus ? filterEstatus.value : 'TODOS',
                 search: buscador ? buscador.value : '',
+                area: filtroArea ? filtroArea.value : '',
+                turno: filtroTurno ? filtroTurno.value : '',
                 selectedIds: Array.from(selectedRegistroIds).filter(Boolean),
             };
             sessionStorage.setItem(FILTER_STATE_KEY, JSON.stringify(state));
@@ -493,9 +533,12 @@
                 if (fechaHastaInput) fechaHastaInput.value = state.fechaHasta || '';
                 if (filterEstatus) filterEstatus.value = state.estatus || 'TODOS';
                 if (buscador) buscador.value = state.search || '';
+                areaFilter = String(state.area || '');
+                turnoFilter = String(state.turno || '');
                 statusFilter = String(state.estatus || 'TODOS').toUpperCase();
                 searchQuery = String(state.search || '').trim().toLowerCase();
                 selectedRegistroIds = new Set((state.selectedIds || []).filter(Boolean));
+                actualizarVisibilidadLimpiarBusqueda();
             } catch (_) { }
         }
 
@@ -504,11 +547,46 @@
             if (fechaHastaInput) fechaHastaInput.value = '';
             if (filterEstatus) filterEstatus.value = 'TODOS';
             if (buscador) buscador.value = '';
+            if (filtroArea) filtroArea.value = '';
+            if (filtroTurno) filtroTurno.value = '';
             statusFilter = 'TODOS';
             searchQuery = '';
+            areaFilter = '';
+            turnoFilter = '';
+            currentPage = 1;
             selectedRegistroIds.clear();
+            actualizarVisibilidadLimpiarBusqueda();
             saveFilterState();
             renderTabla();
+        }
+
+        function actualizarVisibilidadLimpiarBusqueda() {
+            if (btnLimpiarBusqueda) btnLimpiarBusqueda.hidden = !String(buscador ? buscador.value : '').length;
+        }
+
+        function actualizarOpcionesCatalogo(select, textoTodas, valores, seleccionado) {
+            const opciones = [...new Set(valores.map((valor) => String(valor || '').trim()).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+            select.replaceChildren();
+            const opcionTodas = document.createElement('option');
+            opcionTodas.value = '';
+            opcionTodas.textContent = textoTodas;
+            select.append(opcionTodas);
+            opciones.forEach((valor) => {
+                const opcion = document.createElement('option');
+                opcion.value = valor;
+                opcion.textContent = valor;
+                select.append(opcion);
+            });
+            const seleccionValida = opciones.find((valor) => valor.toLowerCase() === String(seleccionado || '').toLowerCase()) || '';
+            select.value = seleccionValida;
+            return seleccionValida;
+        }
+
+        function actualizarOpcionesFiltros() {
+            const empleados = empleadosCache.map(getEmpleadoConLocal);
+            areaFilter = actualizarOpcionesCatalogo(filtroArea, 'Todas las áreas', empleados.map((emp) => emp.area), areaFilter);
+            turnoFilter = actualizarOpcionesCatalogo(filtroTurno, 'Todos los turnos', empleados.map((emp) => emp.turno), turnoFilter);
         }
 
         function construirIndiceLocal() {
@@ -544,7 +622,7 @@
                 ].filter(Boolean).join(' '),
                 no_empleado: emp.no_empleado || local.no_empleado || '',
                 fecha_ingreso: emp.fecha_ingreso || emp.fecha_registro || local.fecha_ingreso || local.fecha_registro || '',
-                area: emp.area || local.area || '',
+                area: emp.area || emp.departamento || local.area || local.departamento || '',
                 turno: emp.turno || local.turno || '',
                 estatus: String(emp.estatus || local.estatus || 'ACTIVO').toUpperCase(),
             };
@@ -666,6 +744,8 @@
                 const emp = getEmpleadoConLocal(empleadosCache[i], indiceLocal);
                 if (statusFilter === 'ACTIVOS' && emp.estatus !== 'ACTIVO') continue;
                 if (statusFilter === 'INACTIVOS' && emp.estatus !== 'INACTIVO') continue;
+                if (areaFilter && String(emp.area || '').trim().toLowerCase() !== areaFilter.toLowerCase()) continue;
+                if (turnoFilter && String(emp.turno || '').trim().toLowerCase() !== turnoFilter.toLowerCase()) continue;
                 if (!matchesDateRange(emp)) continue;
                 if (!matchesSearch(emp)) continue;
                 visibles.push(emp);
@@ -862,11 +942,23 @@
                         if (!respuesta.ok) {
                             throw new Error(`No se pudo cargar el empleado ${emp.no_empleado || emp.registro_id}: ${texto || respuesta.status}`);
                         }
-                        return { ...emp, ...JSON.parse(texto || '{}') };
+                        const datosEmpleado = JSON.parse(texto || '{}');
+                        return {
+                            ...emp,
+                            ...datosEmpleado,
+                            nombre_completo: datosEmpleado.nombre_completo || emp.nombre_completo || '',
+                            area: datosEmpleado.area || datosEmpleado.departamento || emp.area || emp.departamento || '',
+                            turno: datosEmpleado.turno || emp.turno || '',
+                        };
                     }));
                     localStorage.setItem('gafeteBatchData', JSON.stringify(datosParaGafetes));
                     localStorage.setItem('gafeteReturnUrl', 'Cheong Woon.html');
-                    window.location.href = 'documentos/maingafette.html?batch=1&return_url=Cheong%20Woon.html';
+                    const params = new URLSearchParams({
+                        batch: '1',
+                        ids: seleccionados.map((emp) => emp.registro_id).join(','),
+                        return_url: 'Cheong Woon.html',
+                    });
+                    window.location.href = `documentos/maingafette.html?${params.toString()}`;
                     return;
                 }
 
@@ -913,6 +1005,7 @@
                     })));
                 }
 
+                actualizarOpcionesFiltros();
                 renderTabla();
             } catch (error) {
                 cuerpo.innerHTML = `<tr><td colspan="${selectedFormat ? 8 : 7}" style="padding: 12px; text-align: center;">No se pudieron cargar empleados.</td></tr>`;
@@ -962,20 +1055,16 @@
         function actualizarFiltrosDesdeUI() {
             statusFilter = (filterEstatus ? filterEstatus.value : 'TODOS') || 'TODOS';
             searchQuery = String(buscador ? buscador.value : '').trim().toLowerCase();
+            areaFilter = filtroArea ? filtroArea.value : '';
+            turnoFilter = filtroTurno ? filtroTurno.value : '';
             currentPage = 1;
             renderTabla();
-        }
-
-        if (filterEstatus) {
-            filterEstatus.addEventListener('change', () => {
-                actualizarFiltrosDesdeUI();
-                saveFilterState();
-            });
         }
 
         if (buscador) {
             let searchDebounceTimer = null;
             buscador.addEventListener('input', function () {
+                actualizarVisibilidadLimpiarBusqueda();
                 clearTimeout(searchDebounceTimer);
                 searchDebounceTimer = setTimeout(() => {
                     actualizarFiltrosDesdeUI();
@@ -983,6 +1072,24 @@
                 }, 150);
             });
         }
+
+        if (btnLimpiarBusqueda) {
+            btnLimpiarBusqueda.addEventListener('click', () => {
+                if (buscador) buscador.value = '';
+                actualizarVisibilidadLimpiarBusqueda();
+                actualizarFiltrosDesdeUI();
+                saveFilterState();
+                buscador?.focus();
+            });
+        }
+
+        [filterEstatus, filtroArea, filtroTurno].forEach((select) => {
+            if (!select) return;
+            select.addEventListener('change', () => {
+                actualizarFiltrosDesdeUI();
+                saveFilterState();
+            });
+        });
 
         if (fechaDesdeInput) {
             fechaDesdeInput.addEventListener('change', () => {

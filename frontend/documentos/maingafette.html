@@ -281,7 +281,8 @@
 
     <div class="controls">
         <button id="btn-regresar">Regresar</button>
-        <button onclick="window.print()">Imprimir / Guardar PDF</button>
+        <button id="btn-imprimir-gafete" type="button" disabled>Preparando gafetes...</button>
+        <span id="estado-gafete" role="status" aria-live="polite"></span>
     </div>
 
     <div class="page">
@@ -566,7 +567,7 @@
         function renderBadgePages(employees) {
             const allEmployees = Array.isArray(employees) ? employees : [];
             const primaryPage = document.querySelector('.page');
-            if (!primaryPage) return;
+            if (!primaryPage || !allEmployees.length) return false;
 
             document.querySelectorAll('.page.page-extra').forEach((page) => page.remove());
 
@@ -600,6 +601,7 @@
                     }
                 });
             });
+            return true;
         }
 
         async function loadGafeteData() {
@@ -607,7 +609,6 @@
             const returnUrl = getQueryParam('return_url');
             const fromTab = getQueryParam('from_tab');
             const batchMode = getQueryParam('batch');
-            let localLoaded = false;
 
             if (returnUrl) {
                 localStorage.setItem('gafeteReturnUrl', returnUrl);
@@ -616,22 +617,31 @@
                 localStorage.setItem('empleadoActiveTab', fromTab);
             }
 
-            const batchRaw = localStorage.getItem('gafeteBatchData');
-            if (batchMode === '1' && batchRaw) {
+            if (batchMode === '1') {
+                const batchRaw = localStorage.getItem('gafeteBatchData');
                 try {
-                    const datosBatch = JSON.parse(batchRaw);
-                    renderBadgePages(Array.isArray(datosBatch) ? datosBatch : [datosBatch]);
-                    localLoaded = true;
-                } catch (_) {}
-            }
+                    const datosBatch = batchRaw ? JSON.parse(batchRaw) : [];
+                    const empleadosBatch = Array.isArray(datosBatch) ? datosBatch : [datosBatch];
+                    if (renderBadgePages(empleadosBatch)) return;
+                } catch (error) {
+                    console.warn('No se pudieron leer los gafetes seleccionados; se consultarán por número de registro.', error);
+                }
 
-            const datosRaw = localStorage.getItem('gafeteData');
-            if (datosRaw) {
-                try {
-                    const datosLocales = JSON.parse(datosRaw);
-                    renderBadgePages(Array.isArray(datosLocales) ? datosLocales : [datosLocales]);
-                    localLoaded = true;
-                } catch (_) {}
+                const ids = [...new Set((getQueryParam('ids') || '').split(',').filter((id) => /^\d+$/.test(id) && Number(id) > 0))];
+                if (!ids.length) {
+                    throw new Error('No se recibieron datos ni números de registro para generar los gafetes.');
+                }
+                const empleados = await Promise.all(ids.map(async (id) => {
+                    const { response, text } = await fetchFromBackend(`/api/obtener-empleado/${encodeURIComponent(id)}`);
+                    if (!response.ok) {
+                        throw new Error(`No se pudo cargar el empleado ${id}: ${text || response.status}`);
+                    }
+                    return JSON.parse(text || '{}');
+                }));
+                if (!renderBadgePages(empleados)) {
+                    throw new Error('No se encontraron datos de empleados para generar los gafetes.');
+                }
+                return;
             }
 
             if (registroId) {
@@ -639,15 +649,25 @@
                     const { response, text } = await fetchFromBackend(`/api/obtener-empleado/${encodeURIComponent(registroId)}`);
                     if (response.ok) {
                         const datos = JSON.parse(text || '{}');
-                        renderBadgePages([datos]);
+                        if (!renderBadgePages([datos])) throw new Error('No se encontraron datos del empleado para generar el gafete.');
                         return;
                     }
-                    if (localLoaded) return;
+                    throw new Error(`No se pudo cargar el empleado ${registroId}: ${text || response.status}`);
                 } catch (error) {
-                    if (localLoaded) return;
+                    const datosRaw = localStorage.getItem('gafeteData');
+                    if (!datosRaw) throw error;
+                    const datosLocales = JSON.parse(datosRaw);
+                    if (!renderBadgePages(Array.isArray(datosLocales) ? datosLocales : [datosLocales])) throw error;
+                    return;
                 }
             }
-            if (localLoaded) return;
+
+            const datosRaw = localStorage.getItem('gafeteData');
+            if (datosRaw) {
+                const datosLocales = JSON.parse(datosRaw);
+                if (renderBadgePages(Array.isArray(datosLocales) ? datosLocales : [datosLocales])) return;
+            }
+            throw new Error('No se encontraron datos de empleados para generar los gafetes.');
         }
 
         function navigateBackToEmpleado() {
@@ -663,7 +683,18 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            loadGafeteData();
+            const botonImprimir = document.getElementById('btn-imprimir-gafete');
+            const estado = document.getElementById('estado-gafete');
+            botonImprimir.addEventListener('click', () => window.print());
+            loadGafeteData().then(() => {
+                botonImprimir.disabled = false;
+                botonImprimir.textContent = 'Imprimir / Guardar PDF';
+                estado.textContent = '';
+            }).catch((error) => {
+                botonImprimir.textContent = 'No se pudieron preparar los gafetes';
+                estado.textContent = error.message;
+                console.error('No se pudieron preparar los gafetes:', error);
+            });
             const regresarBtn = document.getElementById('btn-regresar');
             if (regresarBtn) {
                 regresarBtn.addEventListener('click', navigateBackToEmpleado);
