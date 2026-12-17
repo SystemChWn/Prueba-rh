@@ -2142,6 +2142,30 @@
                             </form>
                         </div>
                     </div>
+
+                    <div id="modal-confirmar-incidencia" class="modal-overlay incidencia-modal"
+                        style="display:none; z-index:1100;">
+                        <div class="modal-content" style="max-width:480px; border:1px solid #f59e0b;">
+                            <button id="btn-confirmar-incidencia-cerrar" class="close-modal-x" type="button"
+                                style="position: absolute; top: 20px; right: 20px; background: transparent; border: none; color: #fff; font-size: 1.2rem; cursor: pointer;">✖</button>
+                            <h3 style="color:#fbbf24; margin-bottom:8px;">⚠️ Confirmar envío</h3>
+                            <p style="font-size:0.92rem; color:#e2e8f0; margin-bottom:14px;">
+                                Indica si es el <strong>empleado correcto</strong> y la <strong>incidencia correcta</strong>
+                                antes de continuar:
+                            </p>
+                            <div id="confirmar-incidencia-resumen"
+                                style="background:#141414; border:1px solid #334155; border-radius:8px; padding:12px 14px; display:grid; gap:8px; font-size:0.9rem; color:#f8fafc; margin-bottom:16px;">
+                            </div>
+                            <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                                <button id="btn-confirmar-incidencia-cancelar" type="button" class="action-btn"
+                                    style="width:fit-content; color:#e2e8f0; font-weight:bold; font-size:0.9rem; border:1px solid #64748b; padding:9px 16px; border-radius:6px; background:transparent; cursor:pointer;">No,
+                                    corregir</button>
+                                <button id="btn-confirmar-incidencia-ok" type="button" class="action-btn"
+                                    style="width:fit-content; color:#28df50; font-weight:bold; font-size:0.9rem; border:1px solid #28df50; padding:9px 18px; border-radius:6px; background:rgba(40,223,80,0.12); cursor:pointer;">✅
+                                    Sí, es correcto y enviar</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
         </div>
@@ -3489,6 +3513,95 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`)).map((input) => input.value);
         }
 
+        function obtenerResumenEmpleadoConfirmacion() {
+            const nombre = fields['nombre-display']?.value?.trim() || originalData?.nombre_completo || 'Sin nombre';
+            const noEmp = fields['no-empleado']?.value?.trim() || originalData?.no_empleado || 'Sin número';
+            const area = fields['area']?.value?.trim() || originalData?.area || '';
+            const telMovil = fields['tel-movil']?.value?.trim() || originalData?.tel_movil || '';
+            return { nombre, noEmp, area, telMovil };
+        }
+
+        function confirmarEnvioIncidencia({ tituloIncidencia, detalleTexto, enviaMensajeWhatsapp = true }) {
+            const modal = document.getElementById('modal-confirmar-incidencia');
+            const resumenEl = document.getElementById('confirmar-incidencia-resumen');
+            const btnOk = document.getElementById('btn-confirmar-incidencia-ok');
+            const btnCancelar = document.getElementById('btn-confirmar-incidencia-cancelar');
+            const btnCerrar = document.getElementById('btn-confirmar-incidencia-cerrar');
+            const emp = obtenerResumenEmpleadoConfirmacion();
+
+            if (!modal || !resumenEl || !btnOk || !btnCancelar) {
+                return Promise.resolve(window.confirm(
+                    `¿Confirmas que es el empleado y la incidencia correcta?\n\n`
+                    + `Empleado: ${emp.nombre} (${emp.noEmp})\n`
+                    + `Incidencia: ${tituloIncidencia}\n`
+                    + `Detalle: ${detalleTexto}`
+                ));
+            }
+
+            resumenEl.textContent = '';
+            const filas = [
+                ['Empleado', `${emp.nombre} (N° Emp: ${emp.noEmp})`],
+                ...(emp.area ? [['Área', emp.area]] : []),
+                ['WhatsApp destino', emp.telMovil || 'Sin Teléfono Móvil registrado'],
+                ['Incidencia', tituloIncidencia],
+                ['Detalle', detalleTexto || 'Sin detalle adicional'],
+                ['Acción', enviaMensajeWhatsapp
+                    ? 'Se registrará en Asistencia y se enviará la notificación por WhatsApp.'
+                    : 'Solo se registrará en Asistencia (sin envío por WhatsApp).'],
+            ];
+            filas.forEach(([etiqueta, valor]) => {
+                const row = document.createElement('div');
+                row.style.display = 'flex';
+                row.style.flexDirection = 'column';
+                row.style.gap = '2px';
+                const label = document.createElement('span');
+                label.style.fontSize = '0.78rem';
+                label.style.color = '#94a3b8';
+                label.textContent = etiqueta;
+                const value = document.createElement('strong');
+                value.style.fontWeight = '600';
+                value.style.color = etiqueta === 'Incidencia' ? '#38bdf8' : '#f8fafc';
+                value.textContent = valor;
+                row.append(label, value);
+                resumenEl.appendChild(row);
+            });
+
+            btnOk.textContent = enviaMensajeWhatsapp
+                ? '✅ Sí, es correcto y enviar'
+                : '✅ Sí, es correcto y guardar';
+            modal.style.display = 'flex';
+
+            return new Promise((resolve) => {
+                const limpiar = (resultado) => {
+                    modal.style.display = 'none';
+                    btnOk.removeEventListener('click', onOk);
+                    btnCancelar.removeEventListener('click', onCancel);
+                    if (btnCerrar) btnCerrar.removeEventListener('click', onCancel);
+                    modal.removeEventListener('click', onBackdrop);
+                    document.removeEventListener('keydown', onKeyDown, true);
+                    resolve(resultado);
+                };
+                const onOk = () => limpiar(true);
+                const onCancel = () => limpiar(false);
+                const onBackdrop = (ev) => {
+                    if (ev.target === modal) limpiar(false);
+                };
+                const onKeyDown = (ev) => {
+                    if (ev.key === 'Escape') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        limpiar(false);
+                    }
+                };
+
+                btnOk.addEventListener('click', onOk);
+                btnCancelar.addEventListener('click', onCancel);
+                if (btnCerrar) btnCerrar.addEventListener('click', onCancel);
+                modal.addEventListener('click', onBackdrop);
+                document.addEventListener('keydown', onKeyDown, true);
+            });
+        }
+
         async function guardarIncidencia(event, tipo) {
             event.preventDefault();
             if (['suspension', 'vacaciones', 'incapacidad'].includes(tipo)) updateIncidentDays(tipo);
@@ -3636,15 +3749,34 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                         inc.type === 'indisciplina' && String(inc.motivo || '').trim().toUpperCase() === 'FALTA INJUSTIFICADA'
                     ).length
                     : 0;
+                const enviaMensajeWhatsapp = ['indisciplina', 'carta-suspension', 'vacaciones', 'incapacidad'].includes(tipo)
+                    || (['suspension', 'entrada-salida'].includes(tipo) && enviarQr);
 
                 if (esFaltaInjustificada && faltasPrevias >= 2) {
-                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target);
+                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target, motivoIncidencia);
+                    return;
+                }
+
+                const detalleConfirmacion = tipo === 'indisciplina'
+                    ? motivoIncidencia
+                    : (tipo === 'carta-suspension'
+                        ? `Aplicada el ${formatIncidentDate(config.desde)}`
+                        : (['suspension', 'vacaciones', 'incapacidad'].includes(tipo) && fechaReingreso
+                            ? `${detalle} · Regreso: ${formatIncidentDate(fechaReingreso)}`
+                            : detalle));
+
+                const confirmado = await confirmarEnvioIncidencia({
+                    tituloIncidencia: config.title,
+                    detalleTexto: detalleConfirmacion,
+                    enviaMensajeWhatsapp,
+                });
+                if (!confirmado) {
                     return;
                 }
 
                 const envio = await enviarIncidenciaConDecision('');
                 if (envio.requiereDecision) {
-                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target);
+                    mostrarSelectorFaltaTercera(enviarIncidenciaConDecision, event.target, motivoIncidencia);
                     return;
                 }
                 resultado = envio.respJson;
@@ -3671,7 +3803,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             }
         }
 
-        function mostrarSelectorFaltaTercera(enviarFn, formEl) {
+        function mostrarSelectorFaltaTercera(enviarFn, formEl, motivoTexto = 'Falta Injustificada') {
             document.querySelectorAll('#modal-incidencia form').forEach((form) => {
                 form.style.display = 'none';
             });
@@ -3684,6 +3816,15 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             if (!panel || !btnSusp || !btnBaja) return;
 
             const resolver = async (accion) => {
+                const confirmado = await confirmarEnvioIncidencia({
+                    tituloIncidencia: accion === 'baja'
+                        ? 'Indisciplina — 3ª Falta (Baja Confirmada)'
+                        : 'Indisciplina — 3ª Falta (Suspensión)',
+                    detalleTexto: motivoTexto || 'Falta Injustificada',
+                    enviaMensajeWhatsapp: true,
+                });
+                if (!confirmado) return;
+
                 btnSusp.disabled = true;
                 btnBaja.disabled = true;
                 try {
@@ -3738,13 +3879,24 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
                 }
             }
             if (btnReenviar && resultado.incidencia?.id) {
-                btnReenviar.onclick = () => reenviarQrIncidencia(resultado.incidencia.id);
+                btnReenviar.onclick = () => reenviarQrIncidencia(resultado.incidencia.id, resultado.incidencia);
             }
             panel.style.display = 'block';
         }
 
-        async function reenviarQrIncidencia(incidenciaId) {
+        async function reenviarQrIncidencia(incidenciaId, incidentObj = null) {
             if (!registroId || !incidenciaId) return;
+            const incidenteLista = getEmployeeIncidentList().find((inc) => String(inc.id) === String(incidenciaId));
+            const incidente = incidenteLista || (incidentObj ? mapEmployeeIncident(incidentObj) : null);
+            const tituloInc = incidente?.title || 'Permiso con QR';
+            const detalleInc = incidente?.detail || (incidente?.folio ? `Folio ${incidente.folio}` : 'Reenvío de código QR');
+            const confirmado = await confirmarEnvioIncidencia({
+                tituloIncidencia: `${tituloInc} (Reenvío de QR)`,
+                detalleTexto: detalleInc,
+                enviaMensajeWhatsapp: true,
+            });
+            if (!confirmado) return;
+
             try {
                 const { respuesta, texto } = await postConFallback(
                     `/api/empleados/${encodeURIComponent(registroId)}/incidencias/${encodeURIComponent(incidenciaId)}/reenviar-qr`,
@@ -3817,7 +3969,7 @@ h1{text-align:center;margin-bottom:32px;}.block{margin-bottom:16px;}.sign{margin
             if (btnReenviar) {
                 if (['suspension', 'entrada-salida'].includes(incident.type)) {
                     btnReenviar.style.display = 'inline-block';
-                    btnReenviar.onclick = () => reenviarQrIncidencia(incident.id);
+                    btnReenviar.onclick = () => reenviarQrIncidencia(incident.id, incident);
                 } else {
                     btnReenviar.style.display = 'none';
                 }
