@@ -130,6 +130,21 @@ class ChatbotResponseTests(unittest.TestCase):
     self.assertEqual(bot._dias_vacaciones_por_antiguedad(6), 22)
     self.assertEqual(bot._dias_vacaciones_por_antiguedad(11), 24)
 
+  def test_ignores_groups_communities_newsletters_and_empty_messages(self):
+    enviar = Mock(return_value=({"status": "sent"}, 200))
+    for payload in (
+      {"sender": "120363012345678901@g.us", "text": "hola"},
+      {"sender": "120363098765432109@newsletter", "text": "1"},
+      {"sender": "status@broadcast", "text": "hola"},
+      {"sender": "182214675460285@lid", "text": None},
+      {"sender": "182214675460285@lid", "text": "   "},
+    ):
+      with patch.object(bot, "enviar_respuesta", enviar):
+        resp = self.client.post("/webhook-whatsapp", json=payload)
+      self.assertEqual(resp.status_code, 200)
+      self.assertEqual(resp.get_json(), {"status": "ignored"})
+    enviar.assert_not_called()
+
 
 if __name__ == "__main__":
   unittest.main()

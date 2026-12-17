@@ -37,12 +37,10 @@ def formatear_empleado(empleado: dict[str, Any]) -> str:
 def parametros_busqueda(texto: str) -> dict[str, str] | None:
     """Número de empleado exacto si son solo dígitos; si no, parte del nombre."""
     texto = ' '.join((texto or '').split())
-    if not texto:
+    if len(texto) < 3 and not any(c.isdigit() for c in texto):
         return None
     if texto.isdigit():
         return {'no_empleado': texto}
-    if len(texto) < 3:
-        return None
     return {'q': texto}
 
 

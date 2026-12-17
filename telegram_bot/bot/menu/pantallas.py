@@ -14,7 +14,7 @@ los formularios terminan en un ``CambioPendiente`` que confirma ``al_boton``.
 
 import inspect
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -186,10 +186,14 @@ async def al_boton_empleado(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         indice = int((consulta.data or '').removeprefix('e:'))
     except ValueError:
         indice = -1
-    if estado.tipo_lista != 'empleados' or not 0 <= indice < len(estado.lista):
+    if estado.tipo_lista not in ('empleados', 'historial_incidencias') or not 0 <= indice < len(estado.lista):
         await mostrar(update, CADUCADO, editar=True)
         return
     try:
+        if estado.tipo_lista == 'historial_incidencias':
+            estado.seleccionado = estado.lista[indice]
+            await mostrar_incidencias(update, context, estado.lista[indice], modo_historial=True, editar=True)
+            return
         await mostrar_ficha(update, context, estado, estado.lista[indice], editar=True)
     except ErrorBackend as error:
         await mostrar(update, texto_error(error), editar=True)
@@ -237,45 +241,211 @@ async def al_boton_accion_empleado(update: Update, context: ContextTypes.DEFAULT
         await mostrar(update, texto_error(error), editar=True)
 
 
-def formatear_incidencia(incidencia: dict[str, Any]) -> str:
-    def fecha(valor):
-        try:
-            return date.fromisoformat(str(valor)[:10]).strftime('%d/%m/%Y')
-        except ValueError:
-            return '¿?'
+TITULOS_INCIDENCIA = {
+    'suspension': 'Suspensión',
+    'carta-suspension': 'Carta Compromiso',
+    'entrada-salida': 'Entrada/Salida',
+    'indisciplina': 'Indisciplina',
+    'vacaciones': 'Vacaciones',
+    'incapacidad': 'Incapacidad',
+    'carta_compromiso': 'Carta compromiso',
+    'baja_confirmada': 'Baja confirmada',
+}
 
-    partes = [str(incidencia.get('type') or 'incidencia').replace('-', ' ').capitalize()]
-    if incidencia.get('fecha_inicio'):
-        rango = fecha(incidencia['fecha_inicio'])
-        if incidencia.get('fecha_reingreso') and incidencia['fecha_reingreso'] != incidencia['fecha_inicio']:
-            rango += f' → {fecha(incidencia["fecha_reingreso"])}'
-        partes.append(rango)
+
+def _fmt_fecha_corta(valor: Any) -> str:
+    texto = str(valor or '').strip()
+    if not texto:
+        return ''
+    try:
+        return date.fromisoformat(texto[:10]).strftime('%d/%m/%Y')
+    except ValueError:
+        return texto[:10]
+
+
+def _fmt_fecha_hora_registro(valor: Any) -> str:
+    texto = str(valor or '').strip()
+    if not texto:
+        return ''
+    try:
+        dt = datetime.fromisoformat(texto.replace('Z', '+00:00'))
+        return dt.strftime('%d/%m/%Y %H:%M')
+    except ValueError:
+        return _fmt_fecha_corta(texto)
+
+
+def _fmt_hora_12(valor: Any) -> str:
+    texto = str(valor or '').strip()
+    if not texto:
+        return ''
+    try:
+        partes = texto.split(':')
+        horas, minutos = int(partes[0]), int(partes[1])
+        periodo = 'PM' if horas >= 12 else 'AM'
+        hora_12 = horas % 12 or 12
+        return f'{hora_12}:{minutos:02d} {periodo}'
+    except (ValueError, IndexError):
+        return texto
+
+
+def formatear_incidencia(incidencia: dict[str, Any], indice: int | None = None) -> str:
+    tipo = str(incidencia.get('type') or incidencia.get('tipo') or 'incidencia').strip()
+    titulo = TITULOS_INCIDENCIA.get(tipo, tipo.replace('-', ' ').capitalize())
+    encabezado = f'{indice}. {titulo}' if indice is not None else f'• {titulo}'
+    creado = _fmt_fecha_hora_registro(incidencia.get('createdAt'))
+    if creado:
+        encabezado += f' ({creado})'
+
+    detalles: list[str] = []
+    inicio_raw = str(incidencia.get('fecha_inicio') or '').strip()
+    reingreso_raw = str(incidencia.get('fecha_reingreso') or '').strip()
+
+    if tipo == 'carta-suspension' and inicio_raw:
+        detalles.append(f'   Aplicada el: {_fmt_fecha_corta(inicio_raw)}')
+    elif tipo in ('suspension', 'vacaciones', 'incapacidad'):
+        if inicio_raw and reingreso_raw:
+            try:
+                dt_inicio = date.fromisoformat(inicio_raw[:10])
+                dt_regreso = date.fromisoformat(reingreso_raw[:10])
+                dt_fin = dt_regreso - timedelta(days=1)
+                if dt_fin >= dt_inicio:
+                    detalles.append(f'   Periodo: {dt_inicio.strftime("%d/%m/%Y")} al {dt_fin.strftime("%d/%m/%Y")}')
+                else:
+                    detalles.append(f'   Inicio: {dt_inicio.strftime("%d/%m/%Y")}')
+                detalles.append(f'   Regreso: {dt_regreso.strftime("%d/%m/%Y")}')
+            except ValueError:
+                detalles.append(f'   Inicio: {_fmt_fecha_corta(inicio_raw)} · Regreso: {_fmt_fecha_corta(reingreso_raw)}')
+        elif inicio_raw:
+            detalles.append(f'   Inicio: {_fmt_fecha_corta(inicio_raw)}')
+        elif reingreso_raw:
+            detalles.append(f'   Regreso: {_fmt_fecha_corta(reingreso_raw)}')
+    elif inicio_raw:
+        rango = _fmt_fecha_corta(inicio_raw)
+        if reingreso_raw and reingreso_raw[:10] != inicio_raw[:10]:
+            rango += f' → {_fmt_fecha_corta(reingreso_raw)}'
+        detalles.append(f'   Fecha: {rango}')
+
     if incidencia.get('dias'):
-        partes.append(f'{incidencia["dias"]} día(s)')
-    if incidencia.get('hora'):
-        partes.append(f'{incidencia.get("opcion") or ""} {incidencia["hora"]}'.strip())
+        detalles.append(f'   Días: {incidencia["dias"]}')
+
+    tipo_incap = str(incidencia.get('tipo_incapacidad') or '').strip()
+    if tipo_incap:
+        detalles.append(f'   Tipo de incapacidad: {tipo_incap}')
+
+    if tipo == 'entrada-salida' or incidencia.get('opcion') or incidencia.get('hora'):
+        opcion = str(incidencia.get('opcion') or '').strip().capitalize()
+        hora = _fmt_hora_12(incidencia.get('hora'))
+        if opcion or hora:
+            detalles.append(f'   Permiso: {" · ".join(p for p in (opcion, hora) if p)}')
+
     motivo = str(incidencia.get('motivo') or '').strip()
     if motivo:
-        partes.append(motivo if len(motivo) <= 80 else motivo[:79] + '…')
-    texto = '• ' + ' · '.join(partes)
-    return texto + (' 📎' if incidencia.get('archivo_nombre') else '')
+        detalles.append(f'   Motivo: {motivo}')
+
+    motivos_extra = incidencia.get('motivos') or []
+    if isinstance(motivos_extra, list) and motivos_extra:
+        motivos_txt = ', '.join(str(m).strip() for m in motivos_extra if str(m).strip())
+        if motivos_txt and motivos_txt.lower() not in motivo.lower():
+            detalles.append(f'   Motivos: {motivos_txt}')
+
+    otro_motivo = str(incidencia.get('otro_motivo') or '').strip()
+    if otro_motivo and otro_motivo.lower() not in motivo.lower():
+        detalles.append(f'   Otro motivo: {otro_motivo}')
+
+    folio = str(incidencia.get('folio') or '').strip()
+    if folio:
+        if incidencia.get('confirmado'):
+            por = str(incidencia.get('confirmado_por') or '').strip()
+            cuando = _fmt_fecha_hora_registro(incidencia.get('confirmado_at'))
+            sufijo = 'Confirmado'
+            if por:
+                sufijo += f' por {por}'
+            if cuando:
+                sufijo += f' ({cuando})'
+        elif incidencia.get('qr_enviado'):
+            sufijo = 'QR enviado · pendiente de confirmar'
+        else:
+            sufijo = 'Pendiente de confirmar'
+        detalles.append(f'   Folio QR: {folio} · {sufijo}')
+    elif incidencia.get('qr_enviado'):
+        detalles.append('   QR enviado')
+
+    archivo = str(incidencia.get('archivo_nombre') or '').strip()
+    if archivo:
+        detalles.append(f'   📎 Archivo: {archivo}')
+
+    return '\n'.join([encabezado, *detalles])
 
 
-async def mostrar_incidencias(update, context, empleado: dict[str, Any]) -> None:
+async def mostrar_incidencias(update, context, empleado: dict[str, Any],
+                              *, modo_historial: bool = False, editar: bool = True) -> None:
     respuesta = await _backend(context).peticion(
         update.effective_user.id, 'GET', f'/api/empleados/{int(empleado["registro_id"])}/incidencias'
     )
     incidencias = list((respuesta.datos or {}).get('incidencias') or [])
     nombre = empleado.get('nombre_completo') or 'Sin nombre'
+    no_emp = empleado.get('no_empleado') or 's/n'
+    empresa = empleado.get('empresa') or ''
+    estatus = empleado.get('estatus') or ''
+    cabecera_datos = ' · '.join(p for p in (f'No. Emp: {no_emp}', empresa, estatus) if p)
+
     if not incidencias:
-        texto = f'🗂 {nombre}\n\nNo tiene incidencias registradas.'
+        texto = f'🗂 {nombre}\n{cabecera_datos}\n\nSin notificaciones registradas en Asistencia.'
     else:
-        recientes = incidencias[-10:][::-1]
-        texto = f'🗂 {nombre} — últimas {len(recientes)} de {len(incidencias)}:\n\n' + '\n'.join(
-            formatear_incidencia(i) for i in recientes
+        ordenadas = incidencias[::-1]
+        bloques = [formatear_incidencia(inc, i) for i, inc in enumerate(ordenadas, start=1)]
+        texto = (
+            f'🗂 Notificaciones de Asistencia — {nombre}\n'
+            f'{cabecera_datos}\n'
+            f'Total: {len(ordenadas)} notificación(es)\n\n'
+            + '\n\n'.join(bloques)
         )
-    filas = [[boton('➕ Registrar incidencia', 'ea:reg')], [boton('⬅️ Ficha', 'ea:fic'), *_menu_inicio()]]
-    await mostrar(update, texto, InlineKeyboardMarkup(filas), editar=True)
+
+    if modo_historial:
+        filas = [[boton('🔎 Buscar otro empleado', 'm:historial_incidencias')], _menu_inicio()]
+    else:
+        filas = [[boton('➕ Registrar incidencia', 'ea:reg')], [boton('⬅️ Ficha', 'ea:fic'), *_menu_inicio()]]
+    await mostrar(update, texto, InlineKeyboardMarkup(filas), editar=editar)
+
+
+async def accion_historial_incidencias(update, context, estado: EstadoUsuario) -> None:
+    estado.esperando = 'historial_incidencias'
+    await mostrar(
+        update,
+        '🗂 Historial de Incidencias\n\nEscribe el N° de Empleado o Nombre Completo:',
+        InlineKeyboardMarkup([_menu_inicio()]),
+        editar=True,
+    )
+
+
+async def buscar_para_historial_incidencias(update: Update, context, estado: EstadoUsuario, texto: str) -> None:
+    params = parametros_busqueda(texto)
+    if params is None:
+        await responder(update, 'Escribe el N° de Empleado o al menos 3 letras del Nombre Completo.',
+                        InlineKeyboardMarkup([_menu_inicio()]))
+        return
+    telegram_id = update.effective_user.id
+    respuesta = await _backend(context).peticion(telegram_id, 'GET', '/api/empleados/buscar', params=params)
+    empleados = list((respuesta.datos or {}).get('empleados') or [])
+    if not empleados:
+        await responder(
+            update,
+            'No encontré empleados con ese dato. Escribe otro N° de Empleado o Nombre Completo:',
+            InlineKeyboardMarkup([_menu_inicio()]),
+        )
+        return
+    estado.esperando = None
+    estado.lista, estado.tipo_lista = empleados, 'historial_incidencias'
+    if len(empleados) == 1:
+        estado.seleccionado = empleados[0]
+        await mostrar_incidencias(update, context, empleados[0], modo_historial=True, editar=False)
+        return
+    filas = [
+        [boton(f'{e.get("no_empleado") or "s/n"} · {e.get("nombre_completo") or "Sin nombre"}', f'e:{i}')]
+        for i, e in enumerate(empleados)
+    ]
+    filas.append([boton('🔎 Buscar otro empleado', 'm:historial_incidencias'), *_menu_inicio()])
+    await responder(update, f'Encontré {len(empleados)} empleados. Elige uno:', InlineKeyboardMarkup(filas))
 
 
 # --- Ingresos pendientes ---------------------------------------------------------------------
@@ -1516,6 +1686,7 @@ ACCIONES = {
     'dl_cw': accion_dl_empresa,
     'dl_kronos': accion_dl_empresa,
     'dl_permisos': accion_dl_permisos,
+    'historial_incidencias': accion_historial_incidencias,
 
     # 8. Generar Registro
     'generar_registro': accion_generar_registro,
@@ -1705,6 +1876,9 @@ async def atender_texto(update: Update, context, texto: str) -> bool:
             return True
         if estado.esperando == 'buscar':
             await buscar_texto(update, context, estado, texto)
+            return True
+        if estado.esperando == 'historial_incidencias':
+            await buscar_para_historial_incidencias(update, context, estado, texto)
             return True
         if estado.esperando == 'subir_papeleria':
             await buscar_para_subir_papeleria(update, context, estado, texto)

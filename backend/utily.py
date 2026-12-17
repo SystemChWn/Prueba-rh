@@ -3888,17 +3888,25 @@ def buscar_empleados():
     """Búsqueda corta por número de empleado exacto o por parte del nombre."""
     no_empleado = str(request.args.get('no_empleado', '')).strip()
     texto = str(request.args.get('q', '')).strip()
-    if not no_empleado and len(texto) < 3:
-        return jsonify({'error': 'Indica no_empleado o al menos 3 letras del nombre (q).'}), 400
+    if not no_empleado and len(texto) < 2:
+        return jsonify({'error': 'Indica no_empleado o al menos 2 caracteres de búsqueda (q).'}), 400
     try:
         limite = min(max(int(request.args.get('limite', 10)), 1), 25)
     except ValueError:
         limite = 10
 
     if no_empleado:
-        filtro, parametro = 'BTRIM(ip.no_empleado::text) = %s', no_empleado
+        filtro, params = 'BTRIM(ip.no_empleado::text) = %s', (no_empleado, limite)
     else:
-        filtro, parametro = 'r.nombre_completo ILIKE %s', f"%{texto.replace('%', '').replace('_', '')}%"
+        limpio = re.sub(r'\s+', ' ', texto.replace('%', '').replace('_', '')).strip()
+        patron_nombre = f"%{'%'.join(limpio.split())}%" if limpio else '%'
+        patron_numero = f"%{limpio.replace(' ', '')}%"
+        filtro = (
+            "(r.nombre_completo ILIKE %s "
+            "OR REPLACE(COALESCE(ip.no_empleado::text, ''), ' ', '') ILIKE %s "
+            "OR COALESCE(ip.no_empleado::text, '') ILIKE %s)"
+        )
+        params = (patron_nombre, patron_numero, f"%{limpio}%", limite)
 
     try:
         with get_db_connection() as conn:
@@ -3918,7 +3926,7 @@ def buscar_empleados():
                     ORDER BY r.nombre_completo
                     LIMIT %s
                     """,
-                    (parametro, limite),
+                    params,
                 )
                 filas = cur.fetchall()
             conn.commit()

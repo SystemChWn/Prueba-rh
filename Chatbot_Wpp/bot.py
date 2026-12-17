@@ -39,21 +39,31 @@ def conectar_db():
   )
 
 
+def _es_remitente_chat_directo(sender):
+    valor = str(sender or "").strip().lower()
+    if not valor:
+      return False
+    if valor == "status@broadcast" or valor.endswith(("@g.us", "@broadcast", "@newsletter")):
+      return False
+    return True
+
+
 def extraer_mensaje(data):
     """Accept the existing normalized payload and Meta Cloud API webhooks."""
     sender = data.get("sender")
     text = data.get("text", "")
 
-    if sender and text:
-      return str(sender), str(text).strip()
+    if isinstance(text, str) and sender and text.strip() and _es_remitente_chat_directo(sender):
+      return str(sender).strip(), text.strip()
 
     for entry in data.get("entry", []):
       for change in entry.get("changes", []):
         value = change.get("value", {})
         for message in value.get("messages", []):
+          remitente = str(message.get("from", "")).strip()
           message_text = message.get("text", {}).get("body")
-          if message_text:
-            return str(message.get("from", "")), message_text.strip()
+          if isinstance(message_text, str) and message_text.strip() and _es_remitente_chat_directo(remitente):
+            return remitente, message_text.strip()
     return None, None
 
 

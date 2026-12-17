@@ -56,6 +56,82 @@ async function resolverDestinoWhatsApp(client, telefono) {
   return candidatos[0];
 }
 
+function idEsChatIndividual(id) {
+  const valor = String(id || '').trim().toLowerCase();
+  if (!valor || valor === 'status@broadcast') return false;
+  return valor.endsWith('@c.us') || valor.endsWith('@lid');
+}
+
+async function esMensajeChatDirecto(client, message) {
+  if (!message || message.fromMe) {
+    return false;
+  }
+
+  if (
+    message.isGroupMsg ||
+    message.broadcast ||
+    message.isStatus ||
+    message.isStatusV3 ||
+    message.isNewsletter ||
+    message.isNotification
+  ) {
+    return false;
+  }
+
+  const fromId = String(message.from || '').trim();
+  const chatId = String(message.chatId || fromId).trim();
+  if (!idEsChatIndividual(fromId) || !idEsChatIndividual(chatId)) {
+    return false;
+  }
+
+  if (message.to && !idEsChatIndividual(message.to)) {
+    return false;
+  }
+
+  if (message.author && String(message.author).trim() !== fromId) {
+    return false;
+  }
+
+  const texto = typeof message.body === 'string' ? message.body.trim() : '';
+  if (!texto) {
+    return false;
+  }
+
+  if (message.type && message.type !== 'chat') {
+    return false;
+  }
+
+  try {
+    const chat = message.chat || (typeof client.getChatById === 'function' ? await client.getChatById(chatId) : null);
+    if (chat) {
+      const chatSerializado = typeof chat.id === 'object' ? chat.id?._serialized : chat.id;
+      if (chatSerializado && !idEsChatIndividual(chatSerializado)) {
+        return false;
+      }
+      if (
+        chat.isGroup ||
+        chat.isCommunity ||
+        chat.isCommunityAnnounce ||
+        chat.isParentGroup ||
+        chat.isAnnounceGrpRestrict ||
+        chat.isNewsletter ||
+        chat.isChannel ||
+        chat.isBroadcast ||
+        chat.isReadOnly ||
+        Boolean(chat.groupMetadata) ||
+        Boolean(chat.parentGroup) ||
+        (chat.kind && !['chat', 'contact'].includes(String(chat.kind).toLowerCase()))
+      ) {
+        return false;
+      }
+    }
+  } catch (_) {
+    // Continuar solo si los identificadores ya fueron validados como chat directo (@c.us / @lid)
+  }
+
+  return true;
+}
+
 function start(client) {
   console.log('¡WhatsApp conectado correctamente y listo para recibir mensajes!');
 
@@ -98,16 +174,18 @@ function start(client) {
   }, 4000);
 
   client.onMessage(async (message) => {
-    if (message.isGroupMsg || message.fromMe) {
+    if (!(await esMensajeChatDirecto(client, message))) {
       return;
     }
 
-    console.log(`Mensaje recibido de ${message.from}: ${message.body}`);
+    const remitente = String(message.from || '').trim();
+    const texto = String(message.body || '').trim();
+    console.log(`Mensaje recibido de ${remitente}: ${texto}`);
 
     try {
       const respuestaFlask = await axios.post('http://localhost:5002/webhook-whatsapp', {
-        sender: message.from,
-        text: message.body
+        sender: remitente,
+        text: texto
       });
 
       const data = respuestaFlask.data;
@@ -116,23 +194,23 @@ function start(client) {
         const dataUri = `data:${mime};base64,${data.archivo_base64}`;
         if (data.archivo_tipo === 'document') {
           await client.sendFileFromBase64(
-            message.from,
+            remitente,
             dataUri,
             data.archivo_nombre || 'documento.pdf',
             data.message || ''
           );
         } else {
           await client.sendImageFromBase64(
-            message.from,
+            remitente,
             dataUri,
             data.archivo_nombre || 'imagen.png',
             data.message || ''
           );
         }
-        console.log(`Archivo (${data.archivo_tipo || 'image'}) enviado a ${message.from}`);
+        console.log(`Archivo (${data.archivo_tipo || 'image'}) enviado a ${remitente}`);
       } else if (data && data.message) {
-        await client.sendText(message.from, data.message);
-        console.log(`Respuesta enviada a ${message.from}`);
+        await client.sendText(remitente, data.message);
+        console.log(`Respuesta enviada a ${remitente}`);
       }
     } catch (error) {
       console.error('Error al comunicarse con Flask:', error.message);
