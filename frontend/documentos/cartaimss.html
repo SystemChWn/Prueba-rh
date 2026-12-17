@@ -202,17 +202,25 @@
             el.textContent = id === 'lbl-nombre' ? formatearNombreApellidosTexto(texto) : texto;
         }
 
+        function limpiarAcentosDomicilio(valor) {
+            return String(valor || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\uFFFD/g, '')
+                .trim();
+        }
+
         function buildDomicilio(data) {
-            if (data.direccion) return data.direccion;
+            if (data.direccion) return limpiarAcentosDomicilio(data.direccion);
 
             return [
-                data.calle,
-                data.num_ext ? `No. ${data.num_ext}` : '',
-                data.num_int ? `Int. ${data.num_int}` : '',
-                data.colonia,
-                data.codigo_postal ? `C.P. ${data.codigo_postal}` : '',
-                data.municipio,
-                data.estado,
+                limpiarAcentosDomicilio(data.calle),
+                data.num_ext ? `No. ${limpiarAcentosDomicilio(data.num_ext)}` : '',
+                data.num_int ? `Int. ${limpiarAcentosDomicilio(data.num_int)}` : '',
+                limpiarAcentosDomicilio(data.colonia),
+                data.codigo_postal ? `C.P. ${String(data.codigo_postal).trim()}` : '',
+                limpiarAcentosDomicilio(data.municipio),
+                limpiarAcentosDomicilio(data.estado),
             ].filter(Boolean).join(', ');
         }
 

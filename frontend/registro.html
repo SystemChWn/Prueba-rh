@@ -252,7 +252,7 @@
                         name="cp" 
                         id="cp" 
                         maxlength="5" 
-                        oninput="this.value = this.value.replace(/[^0-9]/g, '');" 
+                        oninput="this.value = this.value.replace(/[^0-9]/g, ''); if (this.value.length === 5) autocompletarCP(false);" 
                         onblur="autocompletarCP()" 
                         required>
                 </div>
@@ -411,12 +411,28 @@
     <script>
 // CODIGO PORTAL AUTOMATIZADO -----------------------------------------------------------------------------------------------------------
         let datosCP = [];
-        Papa.parse("cp.csv", {
+
+        function limpiarAcentosCP(valor) {
+            return String(valor || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\uFFFD/g, '')
+                .trim();
+        }
+
+        Papa.parse("cp.csv?v=20261217", {
             download: true,
             header: true,
             delimiter: "|",
+            encoding: "UTF-8",
             complete: function(results) {
-                datosCP = results.data;
+                datosCP = (results.data || []).map(fila => ({
+                    ...fila,
+                    d_codigo: String(fila.d_codigo || '').trim(),
+                    d_asenta: limpiarAcentosCP(fila.d_asenta),
+                    D_mnpio: limpiarAcentosCP(fila.D_mnpio),
+                    d_estado: limpiarAcentosCP(fila.d_estado),
+                })).filter(fila => fila.d_codigo);
             }
         });
 
@@ -429,17 +445,18 @@
             const resultados = datosCP.filter(fila => fila.d_codigo === cpBuscado);
 
             if (resultados.length > 0) {
-                inputMun.value = resultados[0].D_mnpio;
-                inputEst.value = resultados[0].d_estado;
+                inputMun.value = limpiarAcentosCP(resultados[0].D_mnpio);
+                inputEst.value = limpiarAcentosCP(resultados[0].d_estado);
 
                 selectCol.innerHTML = '';
                 resultados.forEach(fila => {
+                    const coloniaLimpia = limpiarAcentosCP(fila.d_asenta);
                     let opt = document.createElement('option');
-                    opt.value = fila.d_asenta;
-                    opt.text = fila.d_asenta;
+                    opt.value = coloniaLimpia;
+                    opt.text = coloniaLimpia;
                     selectCol.add(opt);
                 });
-            } else if (mostrarError) {
+            } else if (mostrarError && cpBuscado) {
                 alert("CP no encontrado");
             }
         }

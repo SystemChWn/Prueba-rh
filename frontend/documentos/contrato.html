@@ -457,15 +457,23 @@
             return required.filter((field) => !hasValue(data?.[field]));
         }
 
+        function limpiarAcentosDomicilio(valor) {
+            return String(valor || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\uFFFD/g, '')
+                .trim();
+        }
+
         function buildDomicilio(data) {
             const parts = [
-                data.calle,
-                data.num_ext,
-                data.num_int ? `Int. ${data.num_int}` : '',
-                data.colonia,
-                data.municipio,
-                data.estado,
-                data.codigo_postal ? `C.P. ${data.codigo_postal}` : ''
+                limpiarAcentosDomicilio(data.calle),
+                limpiarAcentosDomicilio(data.num_ext),
+                data.num_int ? `Int. ${limpiarAcentosDomicilio(data.num_int)}` : '',
+                limpiarAcentosDomicilio(data.colonia),
+                limpiarAcentosDomicilio(data.municipio),
+                limpiarAcentosDomicilio(data.estado),
+                data.codigo_postal ? `C.P. ${String(data.codigo_postal).trim()}` : ''
             ].filter(Boolean);
             return parts.join(', ');
         }
